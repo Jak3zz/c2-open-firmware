@@ -6,7 +6,29 @@
 u8 gp_led_rgb[GP_LEDS_MAX][3];
 
 static u8 gp_player;                    /* 0 = unassigned, 1..4 */
-static u8 gp_host_rgb[3] = {16, 16, 16};
+/* The host's colour (SInput 03 04, the DS4 lightbar; 0..255), forgotten
+ * when the host goes (gp_host_set, gp_leds_host_gone), shown as it comes.
+ * The settings say where (gp_leds_update); by default everywhere, as before
+ * there were settings: on Home (home_led_source = mode: the mode's colour
+ * instead, so the mode shows) and on the grips and the dock
+ * (grip_led_override: their own colours instead). Until a host sends one,
+ * Home is in the mode's colour and the grips in Home's (grip_leds_host_only:
+ * dark). */
+static u8 gp_host_rgb[3];
+static u8 gp_host_set;
+static u8 gp_mode_rgb[3] = {16, 16, 16};   /* the input mode's colour (set at start: gp_core.c), 16 = stock's level */
+
+/* Home's colour: the mode's at gp_settings.home_led_level % of full, where
+ * 6 % is stock's level (16 of 255); times peak (in 1/1024) for the breathing
+ * and the flash. */
+static void home_rgb(u8 out[3], u32 peak)
+{
+    for (int k = 0; k < 3; k++) {
+        u32 v = (gp_mode_rgb[k] * 16 * gp_settings.home_led_level * peak / 1024 + 50) / 100;
+        out[k] = v > 255 ? 255 : v;
+    }
+}
+
 static u8 gp_per_led[GP_LEDS_MAX][3];
 enum { PER_LED_OFF, PER_LED_BUT_PLAYERS, PER_LED_ALL };   /* the host's per-LED colours cover ... */
 static u8 gp_per_led_on;
@@ -68,18 +90,41 @@ static int player_index(int slot)
 
 /* The player LEDs show the player number in the link's colour; with no
  * number from the host (Windows over Bluetooth never sends one) player 1,
- * so the link always shows. */
+ * so the link always shows. Home, the grips: the comment at gp_host_rgb.
+ * The dock's LED follows the left grip. */
 void gp_leds_update(void)
 {
     static const u8 off[3] = {0, 0, 0}, prof_rgb[3] = {12, 0, 16};
     u8 player = gp_player ? gp_player : 1;
+    int home_host = gp_settings.home_led_source == GP_HOME_HOST, grip_own = gp_settings.grip_led_override;
+    u8 home[3], grip[2][3];
+    if (home_host && gp_host_set) {
+        memcpy(home, gp_host_rgb, 3);
+    } else {
+        home_rgb(home, 1024);
+    }
+    for (int s = 0; s < 2; s++) {
+        const u8 *g = off;
+        if (grip_own) {
+            g = gp_settings.grip_rgb[s];
+        } else if (gp_host_set) {
+            g = gp_host_rgb;
+        } else if (!gp_settings.grip_leds_host_only) {
+            g = home;
+        }
+        memcpy(grip[s], g, 3);
+    }
     for (int i = 0; i < gp_board_info.leds.count; i++) {
         int k = player_index(i);
-        const u8 *c = gp_host_rgb;
+        int is_home = i == gp_board_info.leds.home;
+        const u8 *c = is_home ? home : i == gp_board_info.leds.grip[1] ? grip[1] : grip[0];
         if (k >= 0) {
             c = (k < player) ? gp_link_rgb : off;
         }
-        if (gp_per_led_on == PER_LED_ALL || (gp_per_led_on == PER_LED_BUT_PLAYERS && k < 0)) {
+        /* The host's per-LED colours (03 80): not on Home in the mode's
+         * colour, nor on grips in their own. */
+        if ((gp_per_led_on == PER_LED_ALL || (gp_per_led_on == PER_LED_BUT_PLAYERS && k < 0)) &&
+            !(is_home && !home_host) && !(k < 0 && !is_home && grip_own)) {
             c = gp_per_led[i];
         }
         if (k >= 0 && gp_searching) {
@@ -162,6 +207,14 @@ void gp_leds_set_player(u8 player)
 void gp_leds_set_host_rgb(const u8 *rgb)
 {
     memcpy(gp_host_rgb, rgb, 3);
+    gp_host_set = 1;
+    gp_per_led_on = PER_LED_OFF;
+    gp_leds_update();
+}
+
+void gp_leds_host_gone(void)
+{
+    gp_host_set = 0;
     gp_per_led_on = PER_LED_OFF;
     gp_leds_update();
 }
@@ -177,30 +230,29 @@ void gp_leds_set_per_led(const u8 *rgb8, u8 incl_players)
  * reconnecting / waiting and flashes in pairing mode, in the colour of the
  * input mode (gp_core.c: Steam yellow, Xbox green, DS4 blue, Switch red). Only the Home slot changes; the host's LED
  * commands only come while connected, so the two never send at once. */
-#define HOME_PEAK           48              /* brightness at the top of a breath / a flash */
+#define HOME_PEAK           3               /* the top of a breath / a flash: 3 x Home's colour, as stock */
 #define BREATH_MS           3000            /* one breath, in and out */
 #define FLASH_MS            400             /* one flash period (on half, off half) */
-static u8 gp_mode_rgb[3] = { 16, 16, 16 };  /* the input mode's colour (set at start: gp_core.c), 16 = full */
 
 void gp_leds_set_mode_colour(const u8 *rgb)
 {
     memcpy(gp_mode_rgb, rgb, 3);
-    memcpy(gp_host_rgb, rgb, 3);                         /* also the colour until a host sets one */
+    gp_host_set = 0;                                     /* a new mode: the host's colour comes again */
 }
 
 void gp_leds_home_anim(int pairing)
 {
-    u32 level, t;
+    u32 level, t;                                        /* 0 .. 1024 * HOME_PEAK */
     if (pairing) {
         t = gp_ms() % FLASH_MS;                          /* the phase by the clock */
-        level = t < FLASH_MS / 2 ? HOME_PEAK : 0;
+        level = t < FLASH_MS / 2 ? 1024 * HOME_PEAK : 0;
     } else {
         t = gp_ms() % BREATH_MS;
         u32 x = t < BREATH_MS / 2 ? t : BREATH_MS - t;  /* 0 .. half, triangle */
-        level = HOME_PEAK * x * x / ((BREATH_MS / 2) * (BREATH_MS / 2));   /* squared: looks even */
+        level = 1024 * HOME_PEAK * x / (BREATH_MS / 2) * x / (BREATH_MS / 2);   /* squared: looks even */
     }
-    for (int k = 0; k < 3; k++) {
-        gp_led_rgb[gp_board_info.leds.home][k] = gp_lowbat_lit ? gp_lowbat_rgb[k] : gp_mode_rgb[k] * level / 16;
-    }
+    u8 home[3];
+    home_rgb(home, level);
+    memcpy(gp_led_rgb[gp_board_info.leds.home], gp_lowbat_lit ? gp_lowbat_rgb : home, 3);
     gp_leds_send();
 }

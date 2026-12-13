@@ -15,6 +15,8 @@
  * 0x60 + i: turbo of button i. */
 enum {
     K_RUMBLE_LEVEL = 1, K_MODE = 2, K_IDLE_OFF_MIN = 3, K_PROFILE = 4, K_LINK = 5,
+    K_HOME_LEDS = 6, K_GRIP_HOST_ONLY = 7, K_HOME_SOURCE = 8, K_GRIP_OVERRIDE = 9,
+    K_GRIP_RGB = 10,                    /* 10..15: left R G B, right R G B */
     K_STICK_DZ = 0x10, K_STICK_OUTER, K_STICK_ANTI, K_STICK_CURVE,
     K_TRIG_DZ, K_TRIG_OUTER, K_HAIR, K_TURBO_RATE,
     K_MAP = 0x40, K_TURBO = 0x60,
@@ -46,6 +48,16 @@ static const struct fixed fixed[] = {
     { K_IDLE_OFF_MIN, 0, 0, GP_IDLE_OFF_MAX, 10, G(idle_off_min), "idle_off_min" },
     { K_PROFILE, 0, 0, GP_PROFILES - 1, 0, G(profile), "profile" },
     { K_LINK, GP_SET_F_RESTART, 0, GP_LINK_RECEIVER, GP_LINK_BT, G(link), "link" },
+    { K_HOME_LEDS, 0, 0, 100, 6, G(home_led_level), "home_led_level" },
+    { K_GRIP_HOST_ONLY, 0, 0, 1, 0, G(grip_leds_host_only), "grip_leds_host_only" },
+    { K_HOME_SOURCE, 0, 0, GP_HOME_HOST, GP_HOME_HOST, G(home_led_source), "home_led_source" },
+    { K_GRIP_OVERRIDE, 0, 0, 1, 0, G(grip_led_override), "grip_led_override" },
+    { K_GRIP_RGB + 0, 0, 0, 255, 255, G(grip_rgb[0][0]), "grip_left_r" },
+    { K_GRIP_RGB + 1, 0, 0, 255, 0, G(grip_rgb[0][1]), "grip_left_g" },
+    { K_GRIP_RGB + 2, 0, 0, 255, 128, G(grip_rgb[0][2]), "grip_left_b" },
+    { K_GRIP_RGB + 3, 0, 0, 255, 255, G(grip_rgb[1][0]), "grip_right_r" },
+    { K_GRIP_RGB + 4, 0, 0, 255, 0, G(grip_rgb[1][1]), "grip_right_g" },
+    { K_GRIP_RGB + 5, 0, 0, 255, 128, G(grip_rgb[1][2]), "grip_right_b" },
     { K_STICK_DZ, GP_SET_F_PROFILE, 0, 50, 4, P(stick_deadzone), "stick_deadzone" },
     { K_STICK_OUTER, GP_SET_F_PROFILE, 0, 30, 0, P(stick_outer), "stick_outer" },
     { K_STICK_ANTI, GP_SET_F_PROFILE, 0, 50, 0, P(stick_anti_deadzone), "stick_anti_deadzone" },

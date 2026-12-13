@@ -768,6 +768,8 @@ static void gp_poll(void *priv)
         gp_log("hid (%s): %s", gp_tr->name, connected ? "connected" : "disconnected");
         if (connected) {
             gp_leds_update();                            /* a host connected: back to its colours */
+        } else {
+            gp_leds_host_gone();                         /* the next host's colour, not this one's */
         }
         was_connected = connected;
     }
@@ -802,7 +804,8 @@ void gp_core_start(void)
     gp_rumble_init();
     if (!gp_bt_start()) {
         static const u8 red[3] = { 32, 0, 0 };           /* Home red: reports can't go out */
-        gp_leds_set_host_rgb(red);
+        gp_leds_set_mode_colour(red);
+        gp_leds_update();
     }
     gp_core_tick_start();
     sys_timer_add(NULL, gp_poll, GP_POLL_MS);
