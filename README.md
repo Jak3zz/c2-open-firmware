@@ -70,7 +70,9 @@ at your own risk.
 
 **LEDs**: Home breathes while reconnecting and flashes in pairing mode, in
 the mode's colour (Steam yellow, Xbox green, DS4 blue, Switch red: stock's combos and colours); connected, it takes the host's
-colour (Switch mode: red). The player LEDs show the player number in the link's colour
+colour (Switch mode: red). The configurator's LEDs tab (`tools/c2cfg.html`)
+changes that: Home always in the mode's colour and how bright, the grips
+dark until the host sends a colour, or in colours of their own. The player LEDs show the player number in the link's colour
 (Bluetooth blue, USB white, receiver purple). A short red flash on Home
 every 2 s (Switch mode: a short dark blink): battery at 5 %. With USB in and the controller off: the charging
 animation.
