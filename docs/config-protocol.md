@@ -142,6 +142,7 @@ them, and the player LEDs show the number (purple) for a second.
 | 9 | `grip_led_override` | 0..1 | 0 | 1: the grips in their own colours (10..15), whatever the host sends; the dock follows the left grip |
 | 10..12 | `grip_left_r` `_g` `_b` | 0..255 | 255, 0, 128 | the left grip's own colour |
 | 13..15 | `grip_right_r` `_g` `_b` | 0..255 | 255, 0, 128 | the right grip's own colour |
+| `0x80` + 3 m .. + 2 | `mode_<m>_r` `_g` `_b` | 0..255 | see below | Home's colour in mode m (0 steam, 1 xbox, 2 ds4, 3 switch), at full: `home_led_level` scales it. Defaults: steam 255 144 0, xbox 32 255 32, ds4 0 80 255, switch 255 0 16 (stock's). On a red one the low-battery flash is dark instead of red |
 | `0x10` | `stick_deadzone` | 0..50 % | 4 | per profile: inner dead zone, radial |
 | `0x11` | `stick_outer` | 0..30 % | 0 | full output this far before the edge |
 | `0x12` | `stick_anti_deadzone` | 0..50 % | 0 | output starts here past the dead zone (for games with their own) |
@@ -153,7 +154,7 @@ them, and the player LEDs show the number (purple) for a second.
 | `0x40` + i | `map_<button>` | 0..18 | i | the button the host gets for button i (18: none) |
 | `0x60` + i | `turbo_<button>` | 0..1 | 0 | button i in turbo |
 
-The LED settings (6..15) take effect at once; `tools/c2cfg.html` shows
+The LED settings (6..15, `0x80`..`0x8B`) take effect at once; `tools/c2cfg.html` shows
 them on a drawing of the pad (its LEDs tab).
 
 Buttons, by index: 0 a, 1 b, 2 x, 3 y, 4 up, 5 down, 6 left, 7 right,

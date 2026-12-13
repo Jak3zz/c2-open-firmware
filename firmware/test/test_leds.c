@@ -24,13 +24,11 @@ void gp_board_led_send(const u8 (*rgb)[3], int n)
     CHECK_EQ(frame[slot][0], r); CHECK_EQ(frame[slot][1], g); CHECK_EQ(frame[slot][2], b); \
 } while (0)
 
-static const u8 yellow[3] = { 16, 9, 0 };       /* gp_core.c: Steam mode */
-
-/* Each test: defaults, Steam's colour, no host colour yet. */
+/* Each test: defaults (Steam mode, its yellow), no host colour yet. */
 static void fresh(void)
 {
     gp_settings_set_defaults(1);
-    gp_leds_set_mode_colour(yellow);
+    gp_leds_mode_changed();
     gp_leds_host_gone();
 }
 
@@ -124,13 +122,52 @@ static void per_led_respects_the_settings(void)
 
 static void low_battery_over_home(void)
 {
-    static const u8 red[3] = { 40, 0, 0 };
     fresh();
-    gp_leds_set_lowbat_rgb(red);
     gp_leds_low_battery(1, 1);                           /* lit at once: the flash's phase starts */
     CHECK_RGB(HOME, 40, 0, 0);
     gp_leds_low_battery(0, 1);
     CHECK_RGB(HOME, 15, 9, 0);
+    gp_settings.mode = GP_MODE_SWITCH;                   /* red: the flash goes dark instead */
+    gp_leds_low_battery(1, 1);
+    CHECK_RGB(HOME, 0, 0, 0);
+    gp_leds_low_battery(0, 1);
+    CHECK_RGB(HOME, 15, 0, 1);
+}
+
+static void stock_mode_colours_by_default(void)
+{
+    /* At home_led_level's 6 %: the 16-of-255 colours the firmware had. */
+    static const u8 want[GP_MODE_LAST + 1][3] = { { 15, 9, 0 }, { 2, 15, 2 }, { 0, 5, 15 }, { 15, 0, 1 } };
+    fresh();
+    for (int m = 0; m <= GP_MODE_LAST; m++) {
+        gp_settings.mode = m;
+        gp_leds_update();
+        CHECK_RGB(HOME, want[m][0], want[m][1], want[m][2]);
+    }
+}
+
+static void own_mode_colour(void)
+{
+    fresh();
+    gp_settings.mode = GP_MODE_XBOX;
+    memcpy(gp_settings.mode_rgb[GP_MODE_XBOX], (u8[]){ 0, 100, 200 }, 3);
+    gp_settings.home_led_level = 50;
+    gp_leds_update();
+    CHECK_RGB(HOME, 0, 50, 100);
+    CHECK_RGB(LEFT, 0, 50, 100);                         /* the grips: Home's, until the host's */
+    memcpy(gp_settings.mode_rgb[GP_MODE_XBOX], (u8[]){ 200, 0, 0 }, 3);
+    gp_leds_low_battery(1, 1);
+    CHECK_RGB(HOME, 0, 0, 0);                            /* red now: the warning dark */
+    gp_leds_low_battery(0, 1);
+}
+
+static void error_colour_as_it_is(void)
+{
+    static const u8 red[3] = { 32, 0, 0 };
+    fresh();
+    gp_leds_set_error_colour(red);
+    gp_leds_update();
+    CHECK_RGB(HOME, 32, 0, 0);                           /* not the level's */
 }
 
 int main(void)
@@ -141,5 +178,8 @@ int main(void)
     RUN(grips_own_colours);
     RUN(per_led_respects_the_settings);
     RUN(low_battery_over_home);
+    RUN(stock_mode_colours_by_default);
+    RUN(own_mode_colour);
+    RUN(error_colour_as_it_is);
     return t_done("test_leds");
 }

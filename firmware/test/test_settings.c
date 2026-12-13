@@ -9,7 +9,7 @@ static void table_consistent(void)
 {
     struct gp_setting_desc d, e;
     int n = gp_settings_count();
-    CHECK_EQ(n, 23 + 2 * GP_MAP_N);
+    CHECK_EQ(n, 35 + 2 * GP_MAP_N);
     for (int i = 0; i < n; i++) {
         CHECK(gp_settings_desc(i, &d));
         CHECK(d.min <= d.def && d.def <= d.max);         /* the default is in range */
@@ -42,6 +42,9 @@ static void stable_keys(void)
     CHECK(gp_settings_find(10, &d) && !strcmp(d.name, "grip_left_r") && d.max == 255);
     CHECK(gp_settings_find(15, &d) && !strcmp(d.name, "grip_right_b"));
     CHECK(gp_settings_ptr(15, 0) == &gp_settings.grip_rgb[1][2]);
+    CHECK(gp_settings_find(0x80, &d) && !strcmp(d.name, "mode_steam_r") && d.def == 255);
+    CHECK(gp_settings_find(0x8B, &d) && !strcmp(d.name, "mode_switch_b") && d.def == 16);
+    CHECK(gp_settings_ptr(0x83 + 1, 0) == &gp_settings.mode_rgb[GP_MODE_XBOX][1]);
     CHECK(gp_settings_find(0x10, &d) && !strcmp(d.name, "stick_deadzone") && d.def == 4);
     CHECK(gp_settings_find(0x40, &d) && !strcmp(d.name, "map_a"));
     CHECK(gp_settings_find(0x40 + GP_MAP_N - 1, &d) && !strcmp(d.name, "map_capture"));

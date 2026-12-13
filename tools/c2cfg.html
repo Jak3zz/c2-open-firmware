@@ -482,6 +482,7 @@ async function connect(newLink) {
 
 async function disconnect(quiet) {
   stopCalPoll();
+  ledMode = null;                                          /* the next pad's mode first */
   showCalPhase(CAL.IDLE);
   if (link) {
     const l = link;
@@ -714,8 +715,9 @@ function drawPlots(live, liveName) {
  * x 585 design units; shapes for the left half, mirrored about x = PCX). The
  * settings (docs/config-protocol.md, keys 6..15) are sent as they change:
  * one SET at a time, the newest value of each (a slider drag coalesces). */
-const LED_SETTING = /^(home_led_|grip_)/;
-const MODE_RGB = { 0: [16, 9, 0], 1: [2, 16, 2], 2: [0, 5, 16], 3: [16, 0, 1] };   /* core/gp_core.c, 16 = stock's level */
+const LED_SETTING = /^(home_led_|grip_|mode_(steam|xbox|ds4|switch)_)/;
+const MODE_RGB = { 0: [16, 9, 0], 1: [2, 16, 2], 2: [0, 5, 16], 3: [16, 0, 1] };   /* firmware without mode_* settings: 16 = stock's level */
+const MODE_KEYS = ['steam', 'xbox', 'ds4', 'switch'];                                  /* enum gp_mode: the settings' names */
 const PRESETS = ['#ff0000', '#ff4000', '#ffff00', '#00ff00', '#00ffff', '#0000ff', '#8000ff', '#ff00ff', '#ffffff', '#000000'];
 const PW = 884, PH = 585, PCX = 441.5, PPAD = 24;
 const BODY_RGB = [0.176, 0.176, 0.176], DARK = [0.047, 0.047, 0.047], GREY = [0.235, 0.247, 0.259], INK = [0.03, 0.03, 0.03];
@@ -823,15 +825,19 @@ function text(c, x, y, s, size, rgb, bold = false, family = 'system-ui, sans-ser
 
 /* ---- What the LEDs show, from the settings (as core/gp_leds.c) ----------- */
 const ledPending = new Map();
-let ledBusy = false, ledSel = 'both', padXf = [0, 0, 1], padHover = null;
+let ledBusy = false, ledSel = 'both', ledMode = null, padXf = [0, 0, 1], padHover = null;
 const lv = n => ledPending.has(n) ? ledPending.get(n) : (byName[n]?.value ?? 0);
 const gripNames = s => ['r', 'g', 'b'].map(k => `grip_${s}_${k}`);
 const gripRgb = s => gripNames(s).map(lv);
 /* LED value (0..255) to a screen colour: LEDs look brighter than their value. */
 const shown = rgb => rgb.map(v => Math.pow(Math.max(0, Math.min(255, v)) / 255, 0.45));
-function homeLed() {
-  const m = MODE_RGB[info?.mode] || MODE_RGB[0], level = lv('home_led_level');
-  return m.map(v => Math.min(255, Math.round(v * 16 * level / 100)));
+const modeNames = m => ['r', 'g', 'b'].map(k => `mode_${MODE_KEYS[m]}_${k}`);
+const haveModeRgb = () => !!byName.mode_steam_r;
+const modeRgb = m => haveModeRgb() ? modeNames(m).map(lv) : (MODE_RGB[m] || MODE_RGB[0]).map(v => Math.min(255, v * 16));
+/* Home as the pad shows it in mode m (default: the one being edited, else the pad's). */
+function homeLed(m = ledMode ?? info?.mode ?? 0) {
+  const level = lv('home_led_level');
+  return modeRgb(m).map(v => Math.min(255, Math.floor((v * level + 50) / 100)));
 }
 function gripSource() {
   return lv('grip_led_override') ? 'own' : lv('grip_leds_host_only') ? 'host' : 'hosthome';
@@ -1148,11 +1154,52 @@ function sliderRow(label, input, val) {
   return el('div', { class: 'slider-row' }, el('span', {}, label), input, el('span', { class: 'val' }, val));
 }
 
+/* A colour editor: hue / saturation / brightness, swatches and a picker,
+ * starting from get() and calling send(rgb) as it changes. */
+function colourEditor(get, send) {
+  const [h0, s0, v0] = rgb2hsv(get());
+  const mk = (max, v, cls) => el('input', { type: 'range', class: `grad ${cls}`, min: 0, max, value: Math.round(v) });
+  const hue = mk(360, h0, 'hue'), sat = mk(100, s0 * 100, 'sat'), val = mk(100, v0 * 100, 'val');
+  const vals = [el('span', { class: 'val' }), el('span', { class: 'val' }), el('span', { class: 'val' })];
+  const picker = el('input', { type: 'color', title: 'Any colour' });
+  const paint = () => {
+    const h = +hue.value, s = +sat.value / 100;
+    sat.style.background = `linear-gradient(to right, ${hex(hsv2rgb(h, 0, 1))}, ${hex(hsv2rgb(h, 1, 1))})`;
+    val.style.background = `linear-gradient(to right, #000, ${hex(hsv2rgb(h, s, 1))})`;
+    vals[0].textContent = `${hue.value}°`;
+    vals[1].textContent = `${sat.value} %`;
+    vals[2].textContent = `${val.value} %`;
+    picker.value = hex(hsv2rgb(h, s, +val.value / 100));
+  };
+  const setAll = rgb => {
+    const [h, s, v] = rgb2hsv(rgb);
+    if (s && v) hue.value = Math.round(h);
+    if (v) sat.value = Math.round(s * 100);
+    val.value = Math.round(v * 100);
+    paint();
+    send(rgb);
+  };
+  const fromHex = h => h.slice(1).match(/../g).map(x => parseInt(x, 16));
+  for (const r of [hue, sat, val]) r.addEventListener('input', () => { paint(); send(hsv2rgb(+hue.value, +sat.value / 100, +val.value / 100)); });
+  picker.addEventListener('input', () => setAll(fromHex(picker.value)));
+  paint();
+  const ed = [
+    el('div', { class: 'slider-row' }, el('span', {}, 'Hue'), hue, vals[0]),
+    el('div', { class: 'slider-row' }, el('span', {}, 'Saturation'), sat, vals[1]),
+    el('div', { class: 'slider-row' }, el('span', {}, 'Brightness'), val, vals[2]),
+    el('div', { class: 'swatches' }, PRESETS.map(p => el('button', {
+      class: 'swatch', style: `background:${p}`, title: p === '#000000' ? 'Off' : p, onclick: () => setAll(fromHex(p)),
+    })), picker),
+  ];
+  ed.setAll = setAll;
+  return ed;
+}
+
 function renderLeds() {
   const have = !!byName.home_led_level;
   $('tab-leds-btn').classList.toggle('hidden', !have);
   if (!have) return;
-  const modeName = MODES[info?.mode] ?? 'the mode';
+  const active = info?.mode ?? 0, modeName = m => (MODES[m] ?? 'the mode').replace(/ \(.*/, '');
 
   /* Home */
   const src = lv('home_led_source');
@@ -1167,8 +1214,32 @@ function renderLeds() {
     el('div', { class: 'slider-row' }, el('span', {}, 'Brightness'), lvl, lvlVal),
     el('p', { class: 'help' }, (src
       ? "The host's colour (Steam's) as it sends it; the mode's colour until then, and while it reconnects. "
-      : `Always the input mode's colour (now ${modeName}), so the mode shows. `) +
+      : `Always the input mode's colour (now ${modeName(active)}), so the mode shows. `) +
       "Brightness is the mode's colour's (6 % is stock's); off also hides the breathing and the pairing flash."));
+
+  /* The modes' colours (firmware with mode_* settings) */
+  if (haveModeRgb()) {
+    const m = ledMode ?? active;
+    const ed = colourEditor(() => modeRgb(m), rgb => {
+      const v = {};
+      modeNames(m).forEach((n, i) => { v[n] = rgb[i]; });
+      ledSet(v);
+    });
+    const stock = modeNames(m).map(n => byName[n].def);
+    home.append(
+      el('h3', { style: 'margin-top:16px' }, 'Mode colours'),
+      seg(MODE_KEYS.map((_, i) => [i, modeName(i) + (i === active ? ' ●' : '')]), m, v => {
+        ledSel = 'home';
+        ledMode = v;
+        renderLeds();
+      }),
+      ...ed,
+      el('div', { class: 'row', style: 'margin-top:10px' },
+        el('button', { onclick: () => ed.setAll(stock) }, `${modeName(m)}: stock colour`)),
+      el('p', { class: 'help' }, `Home's colour in each input mode, at full: the brightness above scales it. ● is the pad's mode now` +
+        (m !== active ? `; the drawing shows ${modeName(m)}'s, the pad ${modeName(active)}'s.` : '.') +
+        ' A red mode colour turns the low-battery flash dark instead of red.'));
+  }
 
   /* Grips */
   const gs = gripSource();
@@ -1182,47 +1253,15 @@ function renderLeds() {
   if (gs === 'own') {
     if (ledSel === 'home') ledSel = 'both';
     const targets = ledSel === 'both' ? ['left', 'right'] : [ledSel];
-    const [h0, s0, v0] = rgb2hsv(gripRgb(targets[0]));
-    const mk = (max, v, cls) => el('input', { type: 'range', class: `grad ${cls}`, min: 0, max, value: Math.round(v) });
-    const hue = mk(360, h0, 'hue'), sat = mk(100, s0 * 100, 'sat'), val = mk(100, v0 * 100, 'val');
-    const vals = [el('span', {}), el('span', {}), el('span', {})];
-    const picker = el('input', { type: 'color' });
-    const paint = () => {
-      const h = +hue.value, s = +sat.value / 100;
-      sat.style.background = `linear-gradient(to right, ${hex(hsv2rgb(h, 0, 1))}, ${hex(hsv2rgb(h, 1, 1))})`;
-      val.style.background = `linear-gradient(to right, #000, ${hex(hsv2rgb(h, s, 1))})`;
-      vals[0].textContent = `${hue.value}°`;
-      vals[1].textContent = `${sat.value} %`;
-      vals[2].textContent = `${val.value} %`;
-      picker.value = hex(hsv2rgb(h, s, +val.value / 100));
-    };
-    const send = rgb => {
+    const ed = colourEditor(() => gripRgb(targets[0]), rgb => {
       const v = {};
       for (const t of targets) gripNames(t).forEach((n, i) => { v[n] = rgb[i]; });
       ledSet(v);
-    };
-    const fromSliders = () => { paint(); send(hsv2rgb(+hue.value, +sat.value / 100, +val.value / 100)); };
-    const setAll = rgb => {
-      const [h, s, v] = rgb2hsv(rgb);
-      if (s && v) hue.value = Math.round(h);
-      if (v) sat.value = Math.round(s * 100);
-      val.value = Math.round(v * 100);
-      paint();
-      send(rgb);
-    };
-    for (const r of [hue, sat, val]) r.addEventListener('input', fromSliders);
-    picker.addEventListener('input', () => setAll(picker.value.slice(1).match(/../g).map(x => parseInt(x, 16))));
-    paint();
+    });
     grips.append(
       el('div', { style: 'margin-top:12px' },
-        seg([['both', 'Both'], ['left', 'Left'], ['right', 'Right']], ledSel, v => { ledSel = v; renderLeds(); padDraw(); })),
-      el('div', { class: 'slider-row' }, el('span', {}, 'Hue'), hue, vals[0]),
-      el('div', { class: 'slider-row' }, el('span', {}, 'Saturation'), sat, vals[1]),
-      el('div', { class: 'slider-row' }, el('span', {}, 'Brightness'), val, vals[2]),
-      el('div', { class: 'swatches' }, PRESETS.map(p => el('button', {
-        class: 'swatch', style: `background:${p}`, title: p === '#000000' ? 'Off' : p,
-        onclick: () => setAll(p.slice(1).match(/../g).map(x => parseInt(x, 16))),
-      })), picker),
+        seg([['both', 'Both'], ['left', 'Left'], ['right', 'Right']], ledSel, v => { ledSel = v; renderLeds(); })),
+      ...ed,
       el('p', { class: 'help' }, "These colours whatever the host sends (Steam's included). The dock's light follows the left grip."));
   } else {
     grips.append(el('p', { class: 'help' }, gs === 'host'

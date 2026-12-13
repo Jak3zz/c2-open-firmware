@@ -16,15 +16,22 @@ static u8 gp_player;                    /* 0 = unassigned, 1..4 */
  * dark). */
 static u8 gp_host_rgb[3];
 static u8 gp_host_set;
-static u8 gp_mode_rgb[3] = {16, 16, 16};   /* the input mode's colour (set at start: gp_core.c), 16 = stock's level */
+static u8 gp_err_rgb[3], gp_err;          /* gp_leds_set_error_colour: Home in this, not the mode's */
+
+/* The input mode's colour at full (gp_settings.mode_rgb). */
+static const u8 *mode_rgb(void)
+{
+    return gp_settings.mode_rgb[gp_settings.mode <= GP_MODE_LAST ? gp_settings.mode : GP_MODE_STEAM];
+}
 
 /* Home's colour: the mode's at gp_settings.home_led_level % of full, where
  * 6 % is stock's level (16 of 255); times peak (in 1/1024) for the breathing
- * and the flash. */
+ * and the flash. An error colour (gp_leds_set_error_colour) as it is. */
 static void home_rgb(u8 out[3], u32 peak)
 {
+    const u8 *m = mode_rgb();
     for (int k = 0; k < 3; k++) {
-        u32 v = (gp_mode_rgb[k] * 16 * gp_settings.home_led_level * peak / 1024 + 50) / 100;
+        u32 v = gp_err ? gp_err_rgb[k] * peak / 1024 : (m[k] * gp_settings.home_led_level * peak / 1024 + 50) / 100;
         out[k] = v > 255 ? 255 : v;
     }
 }
@@ -40,10 +47,17 @@ static u8 gp_searching;                 /* receiver link, not connected: all pla
 static const u8 gp_receiver_rgb[3] = {10, 0, 16};
 
 /* Low battery: Home flashes red, LOWBAT_ON_MS every LOWBAT_PERIOD_MS, over
- * whatever it shows otherwise (the host's colour, or the breathing). */
+ * whatever it shows otherwise (the host's colour, or the breathing). On a
+ * red mode colour (Switch's) a red flash wouldn't show: Home goes dark for
+ * it instead. */
 #define LOWBAT_PERIOD_MS    2000
 #define LOWBAT_ON_MS        300
-static u8 gp_lowbat_rgb[3] = {40, 0, 0};
+static const u8 *lowbat_rgb(void)
+{
+    static const u8 red[3] = {40, 0, 0}, dark[3] = {0, 0, 0};
+    const u8 *m = mode_rgb();
+    return m[0] > 2 * m[1] && m[0] > 2 * m[2] ? dark : red;
+}
 static u8 gp_lowbat, gp_lowbat_lit;
 static u32 gp_lowbat_t0;               /* gp_ms() when low started: the flash's phase */
 
@@ -134,7 +148,7 @@ void gp_leds_update(void)
             c = k == gp_settings.profile ? prof_rgb : off;   /* the profile number, for a moment */
         }
         if (i == gp_board_info.leds.home && gp_lowbat_lit) {
-            c = gp_lowbat_rgb;
+            c = lowbat_rgb();
         }
         memcpy(gp_led_rgb[i], c, 3);
     }
@@ -157,11 +171,6 @@ void gp_leds_low_battery(int low, int connected)
             gp_leds_update();                            /* not connected: gp_leds_home_anim draws it */
         }
     }
-}
-
-void gp_leds_set_lowbat_rgb(const u8 *rgb)
-{
-    memcpy(gp_lowbat_rgb, rgb, 3);
 }
 
 void gp_leds_set_searching(int on)
@@ -228,16 +237,21 @@ void gp_leds_set_per_led(const u8 *rgb8, u8 incl_players)
 
 /* Home LED while no host is connected, as stock: it breathes slowly while
  * reconnecting / waiting and flashes in pairing mode, in the colour of the
- * input mode (gp_core.c: Steam yellow, Xbox green, DS4 blue, Switch red). Only the Home slot changes; the host's LED
+ * input mode (gp_settings.mode_rgb: Steam yellow, Xbox green, DS4 blue, Switch red). Only the Home slot changes; the host's LED
  * commands only come while connected, so the two never send at once. */
 #define HOME_PEAK           3               /* the top of a breath / a flash: 3 x Home's colour, as stock */
 #define BREATH_MS           3000            /* one breath, in and out */
 #define FLASH_MS            400             /* one flash period (on half, off half) */
 
-void gp_leds_set_mode_colour(const u8 *rgb)
+void gp_leds_mode_changed(void)
 {
-    memcpy(gp_mode_rgb, rgb, 3);
     gp_host_set = 0;                                     /* a new mode: the host's colour comes again */
+}
+
+void gp_leds_set_error_colour(const u8 *rgb)
+{
+    memcpy(gp_err_rgb, rgb, 3);
+    gp_err = 1;
 }
 
 void gp_leds_home_anim(int pairing)
@@ -253,6 +267,6 @@ void gp_leds_home_anim(int pairing)
     }
     u8 home[3];
     home_rgb(home, level);
-    memcpy(gp_led_rgb[gp_board_info.leds.home], gp_lowbat_lit ? gp_lowbat_rgb : home, 3);
+    memcpy(gp_led_rgb[gp_board_info.leds.home], gp_lowbat_lit ? lowbat_rgb() : home, 3);
     gp_leds_send();
 }
