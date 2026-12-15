@@ -1,0 +1,1566 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>C2 Configurator</title>
+<!--
+  c2cfg.html: configure the GameSir Cyclone 2 (this project's firmware) from the
+  browser, over the configuration protocol (docs/config-protocol.md), the
+  same as tools/c2cfg.py:
+    - WebHID: the SInput HID device (Steam mode: USB, Bluetooth, receiver);
+    - WebSerial: the USB debug log port ("cfg <hex>" / "cfg> <hex>"), the
+      pad on its cable or the receiver, any mode.
+  Chrome or Edge; open this file directly (file://), from localhost, or
+  over https (GitHub Pages).
+  No libraries, no network. Settings come from the pad's own table (LIST),
+  so new firmware settings show up without changes here.
+-->
+<style>
+:root {
+  --bg: #f6f7f9; --panel: #ffffff; --text: #1b1f24; --muted: #5f6b7a; --line: #dde2e8;
+  --accent: #2f6fde; --accent-text: #ffffff; --good: #1f8a4c; --warn: #b26a00; --bad: #c43a3a;
+  --track: #e6eaef; --plot: #2f6fde; --plot-ref: #c3ccd8; --chip: #eef2f7;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #111418; --panel: #1a1f25; --text: #e7ebf0; --muted: #9aa6b4; --line: #2c333c;
+    --accent: #5b93f5; --accent-text: #0b1220; --good: #46c27f; --warn: #e3a23b; --bad: #ef6b6b;
+    --track: #2a313a; --plot: #6ea2ff; --plot-ref: #3a4350; --chip: #232a33;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #111418; --panel: #1a1f25; --text: #e7ebf0; --muted: #9aa6b4; --line: #2c333c;
+  --accent: #5b93f5; --accent-text: #0b1220; --good: #46c27f; --warn: #e3a23b; --bad: #ef6b6b;
+  --track: #2a313a; --plot: #6ea2ff; --plot-ref: #3a4350; --chip: #232a33;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg); color: var(--text);
+  font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+main { max-width: 980px; margin: 0 auto; padding: 20px 16px 60px; }
+h1 { font-size: 22px; margin: 0; }
+h2 { font-size: 16px; margin: 0 0 12px; }
+h3 { font-size: 14px; margin: 18px 0 8px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+p { margin: 6px 0; }
+.muted { color: var(--muted); }
+.small { font-size: 13px; }
+header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-bottom: 14px; }
+button {
+  font: inherit; border-radius: 7px; border: 1px solid var(--line); background: var(--panel); color: var(--text);
+  padding: 7px 13px; cursor: pointer;
+}
+button:hover:not(:disabled) { border-color: var(--accent); }
+button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+button.danger { color: var(--bad); }
+button:disabled { opacity: .45; cursor: default; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.status-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); display: inline-block; margin-right: 6px; }
+.status-dot.on { background: var(--good); }
+.status-dot.busy { background: var(--warn); }
+.info-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px 18px; }
+.info-grid div span { display: block; font-size: 12px; color: var(--muted); }
+.tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 14px; }
+.tabs button { border: none; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 8px 12px; color: var(--muted); }
+.tabs button.active { color: var(--text); border-bottom-color: var(--accent); }
+.setting { display: grid; grid-template-columns: minmax(150px, 220px) 1fr auto; gap: 12px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.setting:last-child { border-bottom: none; }
+.setting label { font-weight: 500; }
+.setting .help { grid-column: 1 / -1; margin-top: -4px; font-size: 13px; color: var(--muted); }
+.setting .val { min-width: 64px; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+input[type=range] { width: 100%; accent-color: var(--accent); }
+select, input[type=number] {
+  font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px;
+}
+.tuning { display: grid; grid-template-columns: 1fr 240px; gap: 18px; }
+canvas.plot { width: 240px; height: 240px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+.buttons-table { width: 100%; border-collapse: collapse; }
+.buttons-table td, .buttons-table th { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; }
+.buttons-table th { font-size: 12px; color: var(--muted); font-weight: 600; text-transform: uppercase; }
+.chip { display: inline-block; background: var(--chip); border-radius: 5px; padding: 1px 7px; font-size: 13px; }
+.bar { position: relative; height: 14px; background: var(--track); border-radius: 7px; overflow: hidden; }
+.bar .fill { position: absolute; top: 0; bottom: 0; background: var(--accent); }
+.bar .mark { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--text); }
+.bar .need { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--warn); }
+.cal-axis { display: grid; grid-template-columns: 44px 1fr 120px; gap: 10px; align-items: center; margin: 6px 0; }
+.ok { color: var(--good); }
+.short { color: var(--warn); }
+#toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); max-width: calc(100% - 32px);
+  background: var(--text); color: var(--bg); padding: 9px 14px; border-radius: 8px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+#toast.show { opacity: .95; }
+#log { height: 360px; overflow: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px;
+  font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; }
+.hidden { display: none !important; }
+/* LEDs tab: the pad drawn (after tools/c2led-ui.py) beside its controls */
+.leds { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(270px, 1fr); gap: 20px; align-items: start; }
+#pad-canvas { width: 100%; aspect-ratio: 932 / 633; display: block; }
+.led-ctl h3 { margin-top: 0; }
+.led-ctl section { padding: 10px 12px 12px; border: 1px solid var(--line); border-radius: 9px; margin-bottom: 12px; transition: border-color .2s; }
+.led-ctl section.sel { border-color: var(--accent); }
+.led-ctl .help { font-size: 13px; color: var(--muted); margin: 8px 0 0; }
+.seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
+.seg button { border: none; border-radius: 0; border-right: 1px solid var(--line); padding: 6px 11px; font-size: 14px; }
+.seg button:last-child { border-right: none; }
+.seg button.on { background: var(--accent); color: var(--accent-text); }
+.dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; box-shadow: 0 0 0 1px var(--line); }
+.slider-row { display: grid; grid-template-columns: 84px 1fr 46px; gap: 10px; align-items: center; margin-top: 10px; }
+.slider-row .val { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; }
+input.grad { -webkit-appearance: none; appearance: none; height: 12px; border-radius: 6px; margin: 0; }
+input.grad::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; border-radius: 50%; background: #fff; border: 2px solid rgba(0,0,0,.45); }
+input.grad::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: #fff; border: 2px solid rgba(0,0,0,.45); }
+input.grad.hue { background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); }
+.swatches { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
+.swatch { width: 26px; height: 26px; border-radius: 50%; padding: 0; border: 1px solid var(--line); }
+.swatch:hover:not(:disabled) { box-shadow: 0 0 0 2px var(--accent); }
+input[type=color] { width: 40px; height: 28px; padding: 0 2px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+@media (max-width: 760px) { .leds { grid-template-columns: 1fr; } }
+@media (max-width: 640px) {
+  .setting { grid-template-columns: 1fr auto; }
+  .setting > :nth-child(2) { grid-column: 1 / -1; order: 3; }
+  .tuning { grid-template-columns: 1fr; }
+  canvas.plot { width: 100%; max-width: 280px; height: auto; aspect-ratio: 1; }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>C2 Configurator</h1>
+      <div class="muted small" id="conn-line"><span class="status-dot" id="dot"></span><span id="conn-text">Not connected</span></div>
+    </div>
+    <div class="row">
+      <button class="primary" id="btn-hid">Connect (Steam mode)</button>
+      <button id="btn-serial">Connect (log port, any mode)</button>
+      <button id="btn-disconnect" class="hidden">Disconnect</button>
+    </div>
+  </header>
+
+  <div class="panel" id="intro">
+    <h2>Connect the pad</h2>
+    <p><b>Steam mode</b> (USB, Bluetooth or the C2 receiver): <em>Connect (Steam mode)</em> and pick “Cyclone 2 SI” or “GameSir C2 receiver”.</p>
+    <p><b>Any mode</b>, the pad on its USB cable or the receiver plugged in: <em>Connect (log port)</em> and pick its serial port.
+      Close <code>tools/c2log.py</code> first: only one program can read the port. On Linux your user needs the <code>dialout</code> (or <code>uucp</code>) group.</p>
+    <p class="muted small" id="support-line"></p>
+  </div>
+
+  <div id="app" class="hidden">
+    <div class="panel">
+      <div class="info-grid" id="info"></div>
+    </div>
+
+    <nav class="tabs" id="tabs">
+      <button data-tab="general" class="active">General</button>
+      <button data-tab="profile">Profile</button>
+      <button data-tab="buttons">Buttons</button>
+      <button data-tab="leds" id="tab-leds-btn" class="hidden">LEDs</button>
+      <button data-tab="cal">Calibration</button>
+      <button data-tab="device">Device</button>
+      <button data-tab="log" id="tab-log-btn" class="hidden">Log</button>
+    </nav>
+
+    <section class="panel tab" id="tab-general"></section>
+
+    <section class="panel tab hidden" id="tab-profile">
+      <div class="row" style="justify-content: space-between; margin-bottom: 8px">
+        <h2 style="margin:0">Profile</h2>
+        <div class="row" id="profile-picker"></div>
+      </div>
+      <p class="muted small">Each of the 4 profiles has its own tuning, remaps and turbo. On the pad: M + Left / Right.</p>
+      <h3>Sticks</h3>
+      <div class="tuning">
+        <div id="stick-settings"></div>
+        <div><canvas class="plot" id="stick-plot" width="480" height="480"></canvas>
+          <div class="muted small">Output against stick travel (radial).</div></div>
+      </div>
+      <h3>Triggers</h3>
+      <div class="tuning">
+        <div id="trigger-settings"></div>
+        <div><canvas class="plot" id="trigger-plot" width="480" height="480"></canvas>
+          <div class="muted small">Output against trigger travel.</div></div>
+      </div>
+      <div id="profile-other"></div>
+    </section>
+
+    <section class="panel tab hidden" id="tab-buttons">
+      <h2>Buttons <span class="muted small" id="buttons-profile"></span></h2>
+      <p class="muted small">What the computer gets for each physical button, in the active profile. The pad's own combos (power, pairing, modes, rumble, profiles) still use the physical buttons.</p>
+      <table class="buttons-table">
+        <thead><tr><th>Button</th><th>Sends</th><th>Turbo</th></tr></thead>
+        <tbody id="buttons-body"></tbody>
+      </table>
+    </section>
+
+    <section class="panel tab hidden" id="tab-leds">
+      <h2>LEDs</h2>
+      <p class="muted small">Click Home or a grip light to pick it. Changes go to the pad as you make them and are saved on it.</p>
+      <div class="leds">
+        <canvas id="pad-canvas" width="932" height="633"></canvas>
+        <div class="led-ctl" id="led-ctl"></div>
+      </div>
+    </section>
+
+    <section class="panel tab hidden" id="tab-cal">
+      <h2>Calibration</h2>
+      <p class="muted small">Without a stored calibration the pad learns at runtime (leave the sticks alone at power-on). A stored one is used from boot.</p>
+      <div id="cal-stored"></div>
+      <h3>Calibrate</h3>
+      <div class="row" id="cal-parts">
+        <label><input type="checkbox" value="1" checked> Sticks</label>
+        <label><input type="checkbox" value="2" checked> Triggers</label>
+        <label><input type="checkbox" value="4" checked> Gyro</label>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button class="primary" id="cal-start">Start</button>
+        <button id="cal-finish" disabled>Finish and store</button>
+        <button id="cal-cancel" disabled>Cancel</button>
+      </div>
+      <div id="cal-live" class="hidden" style="margin-top:14px">
+        <p id="cal-step"></p>
+        <div id="cal-rest" class="bar"><div class="fill" style="left:0; width:0"></div></div>
+        <div id="cal-ranges"></div>
+      </div>
+    </section>
+
+    <section class="panel tab hidden" id="tab-device">
+      <h2>Device</h2>
+      <div class="info-grid" id="device-info"></div>
+      <h3>Maintenance</h3>
+      <div class="row">
+        <button id="dev-refresh">Refresh</button>
+        <button id="dev-defaults" class="danger">All settings to defaults</button>
+        <button id="dev-reboot">Restart the pad</button>
+        <button id="dev-bootloader" class="danger">USB bootloader</button>
+      </div>
+      <p class="muted small">The bootloader needs the USB cable (5 V). Then write an image with <code>sudo fw-re/jlflash.sh write …</code>; the pad restarts into the new firmware.</p>
+    </section>
+
+    <section class="panel tab hidden" id="tab-log">
+      <div class="row" style="justify-content: space-between">
+        <h2 style="margin:0">Debug log</h2>
+        <div class="row"><label class="small"><input type="checkbox" id="log-cfg"> show cfg lines</label><button id="log-clear">Clear</button></div>
+      </div>
+      <div id="log" style="margin-top:10px"></div>
+    </section>
+  </div>
+</main>
+<div id="toast"></div>
+
+<script>
+'use strict';
+
+/* ---- Protocol constants (docs/config-protocol.md) ------------------------- */
+const CMD = 0xC0;
+const OP = { INFO: 0, LIST: 1, GET: 2, SET: 3, DEFAULTS: 4, REBOOT: 5, BOOTLOADER: 6,
+             CAL_START: 0x10, CAL_STATUS: 0x11, CAL_FINISH: 0x12, CAL_CANCEL: 0x13, CAL_CLEAR: 0x14, CAL_GET: 0x15 };
+const STATUS = { 0: 'ok', 1: 'unknown operation', 2: 'unknown setting', 3: 'value out of range',
+                 4: 'not possible now', 5: 'request too short', 6: 'done, but NOT saved: in use until power-off' };
+const F_RESTART = 1, F_PROFILE = 2;
+const BUTTONS = ['a', 'b', 'x', 'y', 'up', 'down', 'left', 'right', 'l3', 'r3', 'lb', 'rb',
+                 'paddle_l', 'paddle_r', 'start', 'back', 'guide', 'capture'];
+const BUTTON_LABEL = { a: 'A', b: 'B', x: 'X', y: 'Y', up: 'D-pad up', down: 'D-pad down', left: 'D-pad left',
+  right: 'D-pad right', l3: 'L3 (left stick)', r3: 'R3 (right stick)', lb: 'LB', rb: 'RB',
+  paddle_l: 'Left paddle', paddle_r: 'Right paddle', start: 'Start / Menu', back: 'Back / View',
+  guide: 'Home', capture: 'Capture' };
+const MODES = { 0: 'Steam (SInput)', 1: 'Xbox', 2: 'DS4 (DualShock 4)', 3: 'Switch (Pro Controller)' };
+const PLUG = { 2: 'charging', 3: 'full', 4: 'on battery' };
+const CAL_PARTS = { 1: 'sticks', 2: 'triggers', 4: 'gyro' };
+/* CAL_STATUS byte 0, as firmware/src/core/gp_cal.h GP_CAL_*: IDLE -> REST -> RANGE (or DONE: gyro alone) -> DONE. */
+const CAL = { IDLE: 0, REST: 1, RANGE: 2, DONE: 3 };
+const AXES = ['LX', 'LY', 'RX', 'RY'];
+
+/* How known settings are shown; anything else gets a plain number field. */
+const META = {
+  rumble_level: { label: 'Rumble strength', kind: 'range', fmt: v => v ? `${v} / 4` : 'off', help: 'Also M + Up / Down on the pad.' },
+  mode: { label: 'Input mode', kind: 'enum', opts: MODES, help: 'What the pad is to the computer. The pad restarts.' },
+  idle_off_min: { label: 'Turn off when idle', kind: 'number', fmt: v => v ? `${v} min` : 'never', help: 'Connected and untouched for this long. 0: never.' },
+  profile: { label: 'Active profile', kind: 'enum', opts: { 0: '1', 1: '2', 2: '3', 3: '4' } },
+  link: { label: 'Wireless link', kind: 'enum', opts: { 0: 'Bluetooth', 1: 'C2 receiver' }, help: 'Bluetooth to the computer, or the C2 receiver. The pad restarts (also Home + M held 3 s).' },
+  stick_deadzone: { label: 'Dead zone', kind: 'range', fmt: v => `${v} %`, group: 'stick', help: 'Inner, radial.' },
+  stick_outer: { label: 'Outer dead zone', kind: 'range', fmt: v => `${v} %`, group: 'stick', help: 'Full output this far before the edge.' },
+  stick_anti_deadzone: { label: 'Anti-dead zone', kind: 'range', fmt: v => `${v} %`, group: 'stick', help: 'Output starts here past the dead zone, for games with one of their own.' },
+  stick_curve: { label: 'Response curve', kind: 'enum', opts: { 0: 'Linear', 1: 'Curve ^1.5', 2: 'Curve ^2', 3: 'Curve ^3' }, group: 'stick', help: 'Finer control near the centre.' },
+  trigger_deadzone: { label: 'Dead zone', kind: 'range', fmt: v => `${v} %`, group: 'trigger' },
+  trigger_outer: { label: 'Outer dead zone', kind: 'range', fmt: v => `${v} %`, group: 'trigger', help: 'Full this far before the end.' },
+  hair_trigger: { label: 'Hair trigger', kind: 'bool', group: 'trigger', help: 'Full as soon as it is past the dead zone (10 % of the travel at least).' },
+  turbo_rate: { label: 'Turbo speed', kind: 'range', fmt: v => `${v} / s`, help: 'Presses per second for turbo buttons (Buttons tab).' },
+};
+
+/* ---- Small helpers ------------------------------------------------------- */
+const $ = id => document.getElementById(id);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const u16 = (b, i) => b[i] | b[i + 1] << 8;
+const s16 = (b, i) => (u16(b, i) << 16) >> 16;
+const str = (b, i, n) => new TextDecoder().decode(b.slice(i, i + n)).split('\0')[0];
+const toHex = b => Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
+function el(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'class') e.className = v;
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (v !== undefined && v !== null && v !== false) e.setAttribute(k, v === true ? '' : v);
+  }
+  for (const k of kids.flat()) if (k !== null && k !== undefined) e.append(k);
+  return e;
+}
+let toastTimer;
+function toast(msg) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 3500);
+}
+class PadError extends Error {
+  constructor(status, payload) { super(STATUS[status] || `status ${status}`); this.status = status; this.payload = payload; }
+}
+
+/* ---- Transports: send a 47-byte request body, deliver 63-byte replies ----- */
+class HidLink {
+  constructor(device) { this.dev = device; this.kind = 'hid'; this.onReply = null; this.onClose = null; }
+  async open() {
+    if (!this.dev.opened) await this.dev.open();
+    this.handler = e => {
+      if (e.device === this.dev && e.reportId === 0x02) {
+        const d = new Uint8Array(e.data.buffer, e.data.byteOffset, e.data.byteLength);
+        if (d[0] === CMD && this.onReply) this.onReply(d.slice());
+      }
+    };
+    this.dev.addEventListener('inputreport', this.handler);
+    this.gone = e => { if (e.device === this.dev && this.onClose) this.onClose(); };
+    navigator.hid.addEventListener('disconnect', this.gone);
+  }
+  name() { return this.dev.productName || 'HID device'; }
+  async send(body) { await this.dev.sendReport(0x03, body); }
+  async close() {
+    this.dev.removeEventListener('inputreport', this.handler);
+    navigator.hid.removeEventListener('disconnect', this.gone);
+    try { await this.dev.close(); } catch (_) {}
+  }
+}
+
+class SerialLink {
+  constructor(port) { this.port = port; this.kind = 'serial'; this.onReply = null; this.onClose = null; this.onLine = null; }
+  async open() {
+    await this.port.open({ baudRate: 115200 });           /* CDC ignores the rate */
+    this.writer = this.port.writable.getWriter();
+    this.reading = this.readLoop();
+  }
+  name() {
+    const i = this.port.getInfo();
+    return i.usbVendorId === 0x3537 && i.usbProductId === 0x100B ? 'receiver log port' :
+      `log port ${(i.usbVendorId || 0).toString(16).padStart(4, '0')}:${(i.usbProductId || 0).toString(16).padStart(4, '0')}`;
+  }
+  async readLoop() {
+    const dec = new TextDecoder();
+    let buf = '';
+    try {
+      while (this.port.readable) {
+        this.reader = this.port.readable.getReader();
+        try {
+          for (;;) {
+            const { value, done } = await this.reader.read();
+            if (done) break;
+            buf += dec.decode(value, { stream: true });
+            let n;
+            while ((n = buf.indexOf('\n')) >= 0) {
+              const line = buf.slice(0, n).replace(/\r$/, '');
+              buf = buf.slice(n + 1);
+              const m = /cfg> ([0-9a-f]+)/.exec(line);
+              if (m && this.onReply) {
+                const d = new Uint8Array(63);
+                const bytes = m[1].match(/../g).map(h => parseInt(h, 16));
+                d.set(bytes.slice(0, 63));
+                this.onReply(d);
+              }
+              if (this.onLine) this.onLine(line, !!m);
+            }
+          }
+        } finally {
+          this.reader.releaseLock();
+        }
+        if (this.closing) break;
+      }
+    } catch (_) { /* the port went away */ }
+    if (!this.closing && this.onClose) this.onClose();
+  }
+  async send(body) {
+    await this.writer.write(new TextEncoder().encode(`\ncfg ${toHex(body)}\n`));
+  }
+  async close() {
+    this.closing = true;
+    try { await this.reader?.cancel(); } catch (_) {}
+    try { this.writer.releaseLock(); } catch (_) {}
+    try { await this.reading; } catch (_) {}
+    try { await this.port.close(); } catch (_) {}
+  }
+}
+
+/* ---- The protocol client: one request at a time, matched by seq ---------- */
+class Pad {
+  constructor(link) {
+    this.link = link;
+    this.seq = Math.floor(Math.random() * 256);
+    this.queue = Promise.resolve();
+    this.waiting = null;
+    link.onReply = d => {
+      const w = this.waiting;
+      if (w && d[1] === w.seq && d[2] === w.op) { this.waiting = null; w.resolve(d); }
+    };
+  }
+  /* Resolves to the payload (Uint8Array, from byte 4); throws PadError on a
+   * status (unless allow includes it: then {status, payload}). */
+  request(op, payload = [], { allow = [], timeout = 400, tries = 4 } = {}) {
+    const run = async () => {
+      this.seq = (this.seq + 1) & 0xFF;
+      const seq = this.seq;
+      const body = new Uint8Array(47);
+      body.set([CMD, seq, op, ...payload]);
+      for (let t = 0; t < tries; t++) {
+        const got = new Promise(resolve => { this.waiting = { seq, op, resolve }; });
+        await this.link.send(body);
+        const d = await Promise.race([got, sleep(timeout).then(() => null)]);
+        if (!d) continue;
+        const status = d[3], p = d.slice(4);
+        if (allow.includes(status)) return { status, payload: p };
+        if (status) throw new PadError(status, p);
+        return p;
+      }
+      this.waiting = null;
+      throw new Error('no reply from the pad');
+    };
+    const r = this.queue.then(run, run);
+    this.queue = r.catch(() => {});
+    return r;
+  }
+}
+
+/* ---- App state ----------------------------------------------------------- */
+let link = null, pad = null, info = null, settings = [], byName = {}, calTimer = null;
+
+function setConn(state, text) {
+  $('dot').className = 'status-dot' + (state === 'on' ? ' on' : state === 'busy' ? ' busy' : '');
+  $('conn-text').textContent = text;
+}
+
+function parseInfo(p) {
+  return {
+    proto: p[0], fw: str(p, 1, 16), board: str(p, 17, 16), mode: p[33], usb: !!p[34],
+    mv: u16(p, 35), percent: p[37], plug: p[38], count: p[39], profile: p[40],
+    charger: p[41], power: p[42], release: p[0] >= 3 ? `${p[43]}.${p[44]}.${p[45]}` : null,
+  };
+}
+
+async function connect(newLink) {
+  await disconnect(true);
+  link = newLink;
+  setConn('busy', 'Connecting…');
+  try {
+    await link.open();
+  } catch (e) {
+    setConn('', 'Not connected');
+    link = null;
+    toast(`Could not open: ${e.message}`);
+    return;
+  }
+  link.onClose = () => { toast('The pad went away (restart, sleep or cable).'); disconnect(); };
+  pad = new Pad(link);
+  $('tab-log-btn').classList.toggle('hidden', link.kind !== 'serial');
+  if (link.kind === 'serial') link.onLine = logLine;
+  try {
+    await loadAll();
+  } catch (e) {
+    if (link !== newLink) return;                          /* superseded: not this one's to end */
+    toast(e.message === 'no reply from the pad'
+      ? 'No reply: is the pad connected (and in Steam mode, for the HID connection)?' : e.message);
+    await disconnect();
+  }
+}
+
+async function disconnect(quiet) {
+  stopCalPoll();
+  ledMode = null;                                          /* the next pad's mode first */
+  ledSlot = 0;
+  showCalPhase(CAL.IDLE);
+  if (link) {
+    const l = link;
+    link = null;
+    pad = null;
+    await l.close();
+  }
+  $('app').classList.add('hidden');
+  $('intro').classList.remove('hidden');
+  $('btn-disconnect').classList.add('hidden');
+  if (!quiet) setConn('', 'Not connected');
+}
+
+async function loadAll() {
+  const me = pad;                                          /* requests stay on this pad, even if superseded */
+  setConn('busy', 'Reading settings…');
+  info = parseInfo(await me.request(OP.INFO));
+  const list = [];
+  for (let i = 0; i < info.count; i++) {
+    const p = await me.request(OP.LIST, [i]);
+    list.push({ key: p[0], flags: p[1], min: u16(p, 2), max: u16(p, 4), def: u16(p, 6), value: u16(p, 8), name: str(p, 10, 24) });
+    setConn('busy', `Reading settings… ${i + 1} / ${info.count}`);
+  }
+  if (me !== pad) throw new Error('superseded');
+  settings = list;
+  byName = Object.fromEntries(list.map(s => [s.name, s]));
+  $('intro').classList.add('hidden');
+  $('app').classList.remove('hidden');
+  $('btn-disconnect').classList.remove('hidden');
+  renderAll();
+  setConn('on', `${info.board} · ${link.name()}`);
+  calPoll(true);                                           /* a calibration already running on the pad: pick it up */
+}
+
+/* ---- Rendering ----------------------------------------------------------- */
+function renderInfo() {
+  const rel = info.release ? `${info.release}` : '–';
+  const items = [
+    ['Pad', info.board], ['Firmware', `${rel} (${info.fw})`], ['Mode', MODES[info.mode] ?? info.mode],
+    ['Connected over', info.usb ? 'USB' : 'Bluetooth'],
+    ['Battery', `${info.percent} % · ${info.mv} mV · ${PLUG[info.plug] ?? info.plug}`],
+    ['Profile', `${(byName.profile?.value ?? info.profile) + 1}`],
+  ];
+  const fill = (id, extra = []) => {
+    $(id).replaceChildren(...items.concat(extra).map(([k, v]) => el('div', {}, el('span', {}, k), v)));
+  };
+  fill('info');
+  fill('device-info', [['Protocol', `${info.proto}`], ['Settings', `${info.count}`],
+    ['USB power', info.power & 1 ? 'yes' : 'no'], ['Dock', info.power & 2 ? 'on the dock' : 'no']]);
+}
+
+function settingRow(s) {
+  const m = META[s.name] || { label: s.name, kind: s.max === 1 && s.min === 0 ? 'bool' : 'number' };
+  const fmt = v => m.fmt ? m.fmt(v) : m.kind === 'enum' ? (m.opts[v] ?? v) : m.kind === 'bool' ? (v ? 'on' : 'off') : `${v}`;
+  const val = el('span', { class: 'val' }, fmt(s.value));
+  let input;
+  const commit = async v => {
+    if (s.flags & F_RESTART) {
+      const what = m.kind === 'enum' ? m.opts[v] : v;
+      if (!confirm(`${m.label}: ${what}. The pad restarts to apply it (it disconnects and comes back). Go on?`)) {
+        input.value = s.value; if (input.type === 'checkbox') input.checked = !!s.value;
+        return;
+      }
+    }
+    try {
+      const r = await pad.request(OP.SET, [s.key, v & 0xFF, v >> 8], { allow: [6] });
+      const p = r.payload || r;
+      s.value = u16(p, 1);
+      val.textContent = fmt(s.value);
+      if (r.status === 6) toast('Set, but the pad could not save it.');
+      if (s.flags & F_RESTART) {
+        toast('Applied: the pad restarts now. Reconnect when it is back.');
+        setTimeout(() => disconnect(), 400);
+        return;
+      }
+      if (s.name === 'profile') { await reloadProfile(); return; }
+      if (m.group) drawPlots();
+    } catch (e) {
+      toast(`${m.label}: ${e.message}`);
+      input.value = s.value;
+    }
+  };
+  if (m.kind === 'range') {
+    input = el('input', { type: 'range', min: s.min, max: s.max, value: s.value });
+    input.addEventListener('input', () => { val.textContent = fmt(+input.value); if (m.group) drawPlots(+input.value, s.name); });
+    input.addEventListener('change', () => commit(+input.value));
+  } else if (m.kind === 'enum') {
+    input = el('select', {}, Object.entries(m.opts).filter(([k]) => +k >= s.min && +k <= s.max)
+      .map(([k, label]) => el('option', { value: k, selected: +k === s.value }, label)));
+    input.addEventListener('change', () => commit(+input.value));
+  } else if (m.kind === 'bool') {
+    input = el('input', { type: 'checkbox', checked: !!s.value });
+    input.addEventListener('change', () => commit(input.checked ? 1 : 0));
+  } else {
+    input = el('input', { type: 'number', min: s.min, max: s.max, value: s.value, style: 'width: 90px' });
+    input.addEventListener('change', () => {
+      const v = Math.max(s.min, Math.min(s.max, Math.round(+input.value)));
+      input.value = v;
+      commit(v);
+    });
+  }
+  input.id = `set-${s.name}`;
+  const kids = [el('label', { for: input.id }, m.label), input, val];
+  if (m.help || s.flags & F_RESTART) kids.push(el('div', { class: 'help' }, m.help || 'Restarts the pad.'));
+  return el('div', { class: 'setting' }, kids);
+}
+
+function renderGeneral() {
+  const rows = settings.filter(s => !(s.flags & F_PROFILE) && s.name !== 'profile' && !LED_SETTING.test(s.name)).map(settingRow);
+  $('tab-general').replaceChildren(el('h2', {}, 'General'), ...rows);
+}
+
+function renderProfile() {
+  const p = byName.profile;
+  if (p) {
+    $('profile-picker').replaceChildren(...[0, 1, 2, 3].map(i =>
+      el('button', { class: i === p.value ? 'primary' : '', onclick: () => setProfile(i) }, `${i + 1}`)));
+  }
+  const prof = settings.filter(s => s.flags & F_PROFILE);
+  const group = g => prof.filter(s => META[s.name]?.group === g).map(settingRow);
+  $('stick-settings').replaceChildren(...group('stick'));
+  $('trigger-settings').replaceChildren(...group('trigger'));
+  const other = prof.filter(s => !META[s.name]?.group && !/^(map|turbo)_/.test(s.name) || s.name === 'turbo_rate');
+  $('profile-other').replaceChildren(other.length ? el('h3', {}, 'Other') : '', ...other.map(settingRow));
+  drawPlots();
+}
+
+function renderButtons() {
+  const p = byName.profile;
+  $('buttons-profile').textContent = p ? `· profile ${p.value + 1}` : '';
+  const rows = BUTTONS.map((b, i) => {
+    const map = byName[`map_${b}`], turbo = byName[`turbo_${b}`];
+    if (!map) return null;
+    const sel = el('select', {}, BUTTONS.map((t, j) => el('option', { value: j, selected: map.value === j }, BUTTON_LABEL[t])),
+      el('option', { value: BUTTONS.length, selected: map.value >= BUTTONS.length }, '— nothing —'));
+    sel.addEventListener('change', async () => {
+      try {
+        const p = await pad.request(OP.SET, [map.key, +sel.value, 0]);
+        map.value = u16(p, 1);
+      } catch (e) { toast(e.message); sel.value = map.value; }
+    });
+    const tb = el('input', { type: 'checkbox', checked: !!turbo?.value });
+    tb.addEventListener('change', async () => {
+      try {
+        const p = await pad.request(OP.SET, [turbo.key, tb.checked ? 1 : 0, 0]);
+        turbo.value = u16(p, 1);
+      } catch (e) { toast(e.message); tb.checked = !!turbo.value; }
+    });
+    const changed = map.value !== i ? el('span', { class: 'chip', style: 'margin-left:6px' }, 'remapped') : null;
+    return el('tr', {}, el('td', {}, BUTTON_LABEL[b], changed), el('td', {}, sel), el('td', {}, turbo ? tb : '–'));
+  });
+  $('buttons-body').replaceChildren(...rows.filter(Boolean));
+}
+
+function renderAll() {
+  renderInfo();
+  renderGeneral();
+  renderProfile();
+  renderButtons();
+  renderLeds();
+  showCalStored();
+}
+
+async function setProfile(i) {
+  const p = byName.profile;
+  try {
+    const r = await pad.request(OP.SET, [p.key, i, 0]);
+    p.value = u16(r, 1);
+    await reloadProfile();
+  } catch (e) { toast(e.message); }
+}
+
+async function reloadProfile() {
+  setConn('busy', 'Reading the profile…');
+  for (const s of settings.filter(s => s.flags & F_PROFILE)) {
+    const p = await pad.request(OP.GET, [s.key]);
+    s.value = u16(p, 1);
+  }
+  info.profile = byName.profile?.value ?? info.profile;
+  renderInfo();
+  renderProfile();
+  renderButtons();
+  setConn('on', `${info.board} · ${link.name()}`);
+}
+
+/* ---- Response plots: the firmware's shaping (core/gp_tuning.c) in floats -- */
+function stickOut(r, p) {
+  const inner = p.stick_deadzone / 100, end = 1 - p.stick_outer / 100, anti = p.stick_anti_deadzone / 100;
+  if (r <= inner) return 0;
+  let t = end > inner ? Math.min(1, (r - inner) / (end - inner)) : 1;
+  t = [t, t ** 1.5, t * t, t ** 3][p.stick_curve] ?? t;
+  return Math.min(1, anti + t * (1 - anti));
+}
+function triggerOut(v, p) {
+  const dz = p.trigger_deadzone / 100, end = 1 - p.trigger_outer / 100;
+  if (p.hair_trigger) return v > Math.max(dz, 0.1) ? 1 : 0;
+  if (v <= dz) return 0;
+  return Math.min(1, end > dz ? (v - dz) / (end - dz) : 1);
+}
+function plot(canvas, f) {
+  const c = canvas.getContext('2d'), w = canvas.width, h = canvas.height, pad = 30;
+  const css = getComputedStyle(document.documentElement);
+  c.clearRect(0, 0, w, h);
+  c.strokeStyle = css.getPropertyValue('--plot-ref'); c.lineWidth = 2;
+  c.strokeRect(pad, pad, w - 2 * pad, h - 2 * pad);
+  c.setLineDash([6, 6]);
+  c.beginPath(); c.moveTo(pad, h - pad); c.lineTo(w - pad, pad); c.stroke();
+  c.setLineDash([]);
+  c.strokeStyle = css.getPropertyValue('--plot'); c.lineWidth = 4;
+  c.beginPath();
+  for (let i = 0; i <= 200; i++) {
+    const x = i / 200, y = f(x);
+    const px = pad + x * (w - 2 * pad), py = h - pad - y * (h - 2 * pad);
+    i ? c.lineTo(px, py) : c.moveTo(px, py);
+  }
+  c.stroke();
+  c.fillStyle = css.getPropertyValue('--muted'); c.font = '22px system-ui';
+  c.fillText('0', pad - 20, h - pad + 20); c.fillText('100 %', w - pad - 56, h - pad + 24);
+}
+function drawPlots(live, liveName) {
+  const v = n => (n === liveName ? live : byName[n]?.value) ?? 0;
+  const p = Object.fromEntries(['stick_deadzone', 'stick_outer', 'stick_anti_deadzone', 'stick_curve',
+    'trigger_deadzone', 'trigger_outer', 'hair_trigger'].map(n => [n, v(n)]));
+  plot($('stick-plot'), x => stickOut(x, p));
+  plot($('trigger-plot'), x => triggerOut(x, p));
+}
+
+/* ---- LEDs: the pad drawn, its LED settings beside it ----------------------
+ * The drawing is tools/c2led-ui.py's (the C2 as GameSir Connect shows it, 884
+ * x 585 design units; shapes for the left half, mirrored about x = PCX). The
+ * settings (docs/config-protocol.md, keys 6..15) are sent as they change:
+ * one SET at a time, the newest value of each (a slider drag coalesces). */
+const LED_SETTING = /^(home_led_|grip_|(mode|slot)_(steam|xbox|ds4|switch)_)/;
+const MODE_RGB = { 0: [16, 9, 0], 1: [2, 16, 2], 2: [0, 5, 16], 3: [16, 0, 1] };   /* firmware without mode_* settings: 16 = stock's level */
+const MODE_KEYS = ['steam', 'xbox', 'ds4', 'switch'];                                  /* enum gp_mode: the settings' names */
+const PRESETS = ['#ff0000', '#ff4000', '#ffff00', '#00ff00', '#00ffff', '#0000ff', '#8000ff', '#ff00ff', '#ffffff', '#000000'];
+const PW = 884, PH = 585, PCX = 441.5, PPAD = 24;
+const BODY_RGB = [0.176, 0.176, 0.176], DARK = [0.047, 0.047, 0.047], GREY = [0.235, 0.247, 0.259], INK = [0.03, 0.03, 0.03];
+const ACCENT = [0.49, 0.49, 1.0];
+const BODY_L = [[PCX, 432], [289, 432], [271, 435], [258, 438], [244, 445], [230, 457], [202, 484],
+  [154, 534], [129, 560], [112, 575], [100, 581], [88, 583], [70, 579], [54, 571],
+  [41, 565], [27, 556], [18, 548], [11, 539], [5, 527], [1, 510], [0, 488], [2, 444],
+  [7, 409], [13, 380], [26, 330], [42, 278], [61, 222], [87, 151], [113, 85], [126, 72],
+  [140, 63], [160, 54], [200, 40], [230, 33], [260, 29], [300, 26], [346, 24], [PCX, 23]];
+const BUMPER_L = [[113, 85], [124, 72], [132, 67], [138, 50], [154, 34], [162, 17], [177, 10],
+  [196, 5], [222, 4], [253, 1], [294, 1], [317, 24], [260, 29], [200, 40], [140, 63]];
+const BAR_L = [[93, 238], [82, 262], [75, 290], [75, 318], [84, 338], [101, 354], [128, 370], [162, 389], [196, 409]];
+const HOME_XY = [PCX, 90], PLAYER_Y = [228, 250, 272, 294];
+const LS = [218, 163], RS = [551, 307], DPAD = [326, 312];
+const FACE = [[[661, 117], 'Y'], [[603, 173], 'X'], [[720, 173], 'B'], [[661, 231], 'A']];
+
+const mx = p => [2 * PCX - p[0], p[1]];
+const side = (pts, s) => s === 'left' ? pts : pts.map(mx);
+function catmull(pts, n = 10, closed = false) {
+  const P = closed ? pts.concat(pts.slice(0, 3)) : [pts[0], ...pts, pts[pts.length - 1]];
+  const out = [];
+  for (let i = 0; i < P.length - 3; i++) {
+    const [p0, p1, p2, p3] = P.slice(i, i + 4);
+    for (let k = 0; k < n; k++) {
+      const t = k / n, t2 = t * t, t3 = t2 * t;
+      out.push([0, 1].map(j => 0.5 * (2 * p1[j] + (-p0[j] + p2[j]) * t + (2 * p0[j] - 5 * p1[j] + 4 * p2[j] - p3[j]) * t2
+        + (-p0[j] + 3 * p1[j] - 3 * p2[j] + p3[j]) * t3)));
+    }
+  }
+  if (!closed) out.push(pts[pts.length - 1]);
+  return out;
+}
+const PBODY = catmull(BODY_L.concat(BODY_L.slice(1, -1).reverse().map(mx)), 10, true);
+const PBAR = { left: catmull(BAR_L, 8), right: catmull(side(BAR_L, 'right'), 8) };
+
+/* Closed outline of a thick line along pts (half-width r, round ends). */
+function outline(pts, r) {
+  const L = [], R = [];
+  pts.forEach(([x, y], i) => {
+    const a = pts[Math.max(i - 1, 0)], b = pts[Math.min(i + 1, pts.length - 1)];
+    const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1;
+    const nx = -dy / l * r, ny = dx / l * r;
+    L.push([x + nx, y + ny]);
+    R.push([x - nx, y - ny]);
+  });
+  const cap = (c, a, b, start) => {
+    const t = Math.atan2(b[1] - a[1], b[0] - a[0]) + (start ? Math.PI : 0);
+    return [1, 2, 3, 4, 5, 6, 7].map(k => [c[0] + r * Math.cos(t + Math.PI / 2 - Math.PI * k / 8),
+                                           c[1] + r * Math.sin(t + Math.PI / 2 - Math.PI * k / 8)]);
+  };
+  const n = pts.length;
+  return L.concat(cap(pts[n - 1], pts[n - 2], pts[n - 1], false), R.reverse(), cap(pts[0], pts[0], pts[1], true));
+}
+function distTo(pts, x, y) {
+  let best = 1e9;
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const [x1, y1] = pts[i], [x2, y2] = pts[i + 1], dx = x2 - x1, dy = y2 - y1;
+    const t = Math.max(0, Math.min(1, ((x - x1) * dx + (y - y1) * dy) / ((dx * dx + dy * dy) || 1)));
+    best = Math.min(best, Math.hypot(x - x1 - t * dx, y - y1 - t * dy));
+  }
+  return best;
+}
+const lerp = (a, b, t) => a.map((x, i) => x + (b[i] - x) * t);
+const lighten = (c, k = 0.35) => lerp(c, [1, 1, 1], k);
+const css = (c, a = 1) => `rgba(${c.map(v => Math.round(Math.max(0, Math.min(1, v)) * 255)).join(',')},${a})`;
+
+function path(c, pts, close = true) {
+  c.beginPath();
+  c.moveTo(...pts[0]);
+  for (const p of pts.slice(1)) c.lineTo(...p);
+  if (close) c.closePath();
+}
+function circle(c, x, y, r, rgb) {
+  c.beginPath();
+  c.arc(x, y, r, 0, 2 * Math.PI);
+  if (rgb) { c.fillStyle = css(rgb); c.fill(); }
+}
+function rrect(c, x, y, w, h, r) {
+  c.beginPath();
+  c.arc(x + w - r, y + r, r, -Math.PI / 2, 0);
+  c.arc(x + w - r, y + h - r, r, 0, Math.PI / 2);
+  c.arc(x + r, y + h - r, r, Math.PI / 2, Math.PI);
+  c.arc(x + r, y + r, r, Math.PI, 1.5 * Math.PI);
+  c.closePath();
+}
+function pill(c, x, y, w, h, angle = 0) {
+  c.save();
+  c.translate(x, y);
+  c.rotate(angle);
+  rrect(c, -w / 2, -h / 2, w, h, h / 2);
+  c.restore();
+}
+function radial(c, x, y, r0, r1, stops) {
+  const g = c.createRadialGradient(x, y, r0, x, y, r1);
+  for (const [off, rgb, a] of stops) g.addColorStop(off, css(rgb, a));
+  return g;
+}
+function text(c, x, y, s, size, rgb, bold = false, family = 'system-ui, sans-serif') {
+  c.font = `${bold ? 'bold ' : ''}${size}px ${family}`;
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  c.fillStyle = css(rgb);
+  c.fillText(s, x, y);
+}
+
+/* ---- What the LEDs show, from the settings (as core/gp_leds.c) ----------- */
+const ledPending = new Map();
+let ledBusy = false, ledSel = 'both', ledMode = null, ledSlot = 0, padXf = [0, 0, 1], padHover = null;
+const lv = n => ledPending.has(n) ? ledPending.get(n) : (byName[n]?.value ?? 0);
+const gripNames = s => ['r', 'g', 'b'].map(k => `grip_${s}_${k}`);
+const gripRgb = s => gripNames(s).map(lv);
+/* LED value (0..255) to a screen colour: LEDs look brighter than their value. */
+const shown = rgb => rgb.map(v => Math.pow(Math.max(0, Math.min(255, v)) / 255, 0.45));
+const modeNames = m => ['r', 'g', 'b'].map(k => `mode_${MODE_KEYS[m]}_${k}`);
+const haveModeRgb = () => !!byName.mode_steam_r;
+const modeRgb = m => haveModeRgb() ? modeNames(m).map(lv) : (MODE_RGB[m] || MODE_RGB[0]).map(v => Math.min(255, v * 16));
+/* Bluetooth slots 2..4 (s = 1..3): own (0 / 1), R, G, B; slot 1 is the mode's colour. */
+const slotNames = (m, s) => ['own', 'r', 'g', 'b'].map(k => `slot_${MODE_KEYS[m]}_${s + 1}_${k}`);
+const haveSlotRgb = () => !!byName.slot_steam_2_own;
+const slotOwn = (m, s) => s > 0 && haveSlotRgb() && !!lv(slotNames(m, s)[0]);
+/* Home's colour at full in mode m, Bluetooth slot s (0..3). */
+const homeRgb = (m, s) => slotOwn(m, s) ? slotNames(m, s).slice(1).map(lv) : modeRgb(m);
+/* Home as the pad shows it in mode m, slot s (default: the ones being edited, else the pad's mode). */
+function homeLed(m = ledMode ?? info?.mode ?? 0, s = ledSlot) {
+  const level = lv('home_led_level');
+  return homeRgb(m, s).map(v => Math.min(255, Math.floor((v * level + 50) / 100)));
+}
+const dotCss = rgb => `rgb(${shown(rgb).map(v => Math.round(v * 255))})`;
+const dot = rgb => el('span', { class: 'dot', style: `background:${dotCss(rgb)}` });
+function gripSource() {
+  return lv('grip_led_override') ? 'own' : lv('grip_leds_host_only') ? 'host' : 'hosthome';
+}
+function ledColours() {
+  const home = homeLed();
+  const grip = s => gripSource() === 'own' ? gripRgb(s) : gripSource() === 'hosthome' ? home : [0, 0, 0];
+  return { home: shown(home), left: shown(grip('left')), right: shown(grip('right')) };
+}
+
+function ledSet(vals) {
+  for (const [n, v] of Object.entries(vals)) if (byName[n]) ledPending.set(n, v);
+  padDraw();
+  if (!ledBusy) ledFlush();
+}
+async function ledFlush() {
+  ledBusy = true;
+  const me = pad;
+  try {
+    while (ledPending.size && me && me === pad) {
+      const [n, v] = ledPending.entries().next().value;
+      const s = byName[n];
+      if (s.value !== v) {
+        const r = await me.request(OP.SET, [s.key, v & 0xFF, v >> 8], { allow: [6] });
+        s.value = u16(r.payload || r, 1);
+      }
+      if (ledPending.get(n) === v) ledPending.delete(n);   /* else a newer value: send that next */
+    }
+  } catch (e) {
+    if (me === pad) { toast(`LEDs: ${e.message}`); ledPending.clear(); renderLeds(); }
+  }
+  ledBusy = false;
+}
+
+/* ---- The drawing ---------------------------------------------------------- */
+function padDraw() {
+  const cv = $('pad-canvas');
+  if (!cv || !cv.clientWidth || !pad) return;
+  const dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
+    cv.width = Math.round(w * dpr);
+    cv.height = Math.round(h * dpr);
+  }
+  const c = cv.getContext('2d');
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  c.clearRect(0, 0, w, h);
+  const s = Math.min(w / (PW + 2 * PPAD), h / (PH + 2 * PPAD));
+  const ox = (w - PW * s) / 2, oy = (h - PH * s) / 2;
+  padXf = [ox, oy, s];
+  c.translate(ox, oy);
+  c.scale(s, s);
+  c.lineJoin = 'round';
+  const col = ledColours();
+
+  for (const sd of ['left', 'right']) {                    /* bumpers */
+    path(c, side(BUMPER_L, sd));
+    const g = c.createLinearGradient(0, 0, 0, 80);
+    g.addColorStop(0, css([0.30, 0.31, 0.33]));
+    g.addColorStop(1, css(GREY));
+    c.fillStyle = g;
+    c.fill();
+    c.strokeStyle = css(INK);
+    c.lineWidth = 1.2;
+    c.stroke();
+  }
+  path(c, PBODY);                                          /* body */
+  const g = c.createLinearGradient(0, 20, 0, 585);
+  g.addColorStop(0, css([0.20, 0.20, 0.205]));
+  g.addColorStop(0.6, css(BODY_RGB));
+  g.addColorStop(1, css([0.15, 0.15, 0.155]));
+  c.fillStyle = g;
+  c.fill();
+  c.strokeStyle = css(INK);
+  c.lineWidth = 1.5;
+  c.stroke();
+
+  c.save();
+  path(c, PBODY);
+  c.clip();
+  drawSeams(c);
+  for (const sd of ['left', 'right']) drawBar(c, sd, col[sd]);
+  c.restore();
+
+  drawSticks(c);
+  drawDpad(c);
+  for (const [[x, y], letter] of FACE) {
+    circle(c, x, y, 30, [0.06, 0.06, 0.065]);
+    c.strokeStyle = css([0.02, 0.02, 0.02]);
+    c.lineWidth = 1.5;
+    c.stroke();
+    text(c, x, y, letter, 34, [0.6, 0.61, 0.63], false, '"DejaVu Sans Condensed", system-ui, sans-serif');
+  }
+  drawCentre(c);
+  drawHome(c, col.home);
+  drawSelection(c);
+}
+
+function drawSeams(c) {
+  c.strokeStyle = css(INK);
+  c.fillStyle = css(INK);
+  c.lineWidth = 1.3;
+  for (const sd of ['left', 'right']) {
+    for (const line of [[[346, 24], [404, 74]], [[286, 48], [372, 152], [420, 152]],
+                        [[374, 160], [331, 238]], [[118, 190], [88, 290]]]) {
+      path(c, side(line, sd), false);
+      c.stroke();
+    }
+    path(c, side([[372, 150], [396, 150], [393, 157], [376, 157]], sd));
+    c.fill();
+  }
+  c.beginPath();                                           /* the band across the bottom, the badge */
+  c.moveTo(200, 414);
+  c.bezierCurveTo(250, 408, 300, 406, 360, 406);
+  c.lineTo(523, 406);
+  c.bezierCurveTo(583, 406, 633, 408, 683, 414);
+  c.strokeStyle = 'rgba(0,0,0,.6)';
+  c.stroke();
+  c.strokeStyle = css(INK);
+  path(c, [[286, 426], [366, 426], [378, 410], [505, 410], [517, 426], [597, 426]], false);
+  c.stroke();
+  text(c, PCX, 420, 'GAMESIR', 20, INK, true);
+}
+
+function drawBar(c, sd, col) {
+  const lit = Math.max(...col) > 0.02, pts = PBAR[sd], n = pts.length - 1;
+  const passes = lit ? [[30, 0.22], [20, 0.5], [11, 1.0]] : [[11, 0]];
+  c.lineCap = 'round';
+  for (const [width, k] of passes) {
+    c.lineWidth = width;
+    for (let i = 0; i < n; i++) {
+      const t = i / n;
+      let fade = Math.min(1, t / 0.2, (1 - t) / 0.2);
+      fade = fade * fade * (3 - 2 * fade);
+      const core = width < 12 ? lighten(col, 0.25) : col;
+      c.strokeStyle = css(lit ? lerp(BODY_RGB, core, k * fade) : lerp(BODY_RGB, [0.11, 0.11, 0.11], fade));
+      c.beginPath();
+      c.moveTo(...pts[i]);
+      c.lineTo(...pts[i + 1]);
+      c.stroke();
+    }
+  }
+  c.lineCap = 'butt';
+}
+
+function ticks(c, x, y, r, a0, a1) {
+  const rad = a => a * Math.PI / 180;
+  c.strokeStyle = css(INK);
+  c.lineWidth = 1.5;
+  c.beginPath();
+  c.arc(x, y, r, rad(a0), rad(a1));
+  c.stroke();
+  for (let a = a0; a <= a1; a += Math.trunc((a1 - a0) / 4)) {
+    const ca = Math.cos(rad(a)), sa = Math.sin(rad(a));
+    c.beginPath();
+    c.moveTo(x + r * ca, y + r * sa);
+    c.lineTo(x + (r - 7) * ca, y + (r - 7) * sa);
+    c.stroke();
+  }
+}
+
+function drawSticks(c) {
+  for (const [[x, y], arc] of [[LS, [-95, 2]], [RS, [-50, 50]]]) {
+    circle(c, x, y, 68);
+    c.strokeStyle = 'rgba(0,0,0,.35)';
+    c.lineWidth = 1.2;
+    c.stroke();
+    circle(c, x, y, 58, [0.075, 0.075, 0.08]);
+    c.beginPath();
+    c.arc(x, y, 50, 0, 2 * Math.PI);
+    const g = c.createRadialGradient(x - 12, y - 14, 4, x - 12, y - 14, 56);
+    g.addColorStop(0, css([0.10, 0.10, 0.11]));
+    g.addColorStop(1, css([0.04, 0.04, 0.045]));
+    c.fillStyle = g;
+    c.fill();
+    for (const r of [33, 37]) {
+      circle(c, x, y, r);
+      c.strokeStyle = 'rgba(255,255,255,.07)';
+      c.lineWidth = 1.2;
+      c.stroke();
+    }
+    ticks(c, x, y, 82, ...arc);
+  }
+}
+
+function drawDpad(c) {
+  const [x, y] = DPAD;
+  circle(c, x, y, 69, [0.13, 0.13, 0.135]);
+  c.save();                                                /* hatching around the cross */
+  circle(c, x, y, 66);
+  c.clip();
+  c.strokeStyle = 'rgba(0,0,0,.75)';
+  c.lineWidth = 1.6;
+  c.beginPath();
+  for (let k = -140; k <= 140; k += 7) {
+    c.moveTo(x + k - 80, y - 80);
+    c.lineTo(x + k + 80, y + 80);
+  }
+  c.stroke();
+  c.restore();
+  c.fillStyle = css(INK);
+  rrect(c, x - 28, y - 69, 56, 138, 10); c.fill();
+  rrect(c, x - 69, y - 28, 138, 56, 10); c.fill();
+  c.fillStyle = css(GREY);
+  rrect(c, x - 25, y - 66, 50, 132, 8); c.fill();
+  rrect(c, x - 66, y - 25, 132, 50, 8); c.fill();
+  ticks(c, x, y, 82, 100, 176);
+}
+
+function drawCentre(c) {
+  const darkPill = () => {
+    c.fillStyle = css(DARK);
+    c.fill();
+    c.strokeStyle = css(INK);
+    c.lineWidth = 1.5;
+    c.stroke();
+  };
+  for (const [sd, ang] of [['left', 0.95], ['right', -0.95]]) {   /* View / Menu */
+    const [px, py] = side([[321, 100]], sd)[0];
+    pill(c, px, py, 46, 26, ang);
+    darkPill();
+    const [gx, gy] = side([[331, 132]], sd)[0];
+    text(c, gx, gy, sd === 'left' ? '−' : '+', 22, [0.3, 0.3, 0.31]);
+  }
+  pill(c, PCX, 160, 48, 24);                               /* Share */
+  darkPill();
+  c.strokeStyle = css([0.27, 0.28, 0.29]);                 /* the capture glyph */
+  rrect(c, PCX - 8, 181, 16, 15, 2);
+  c.lineWidth = 1.6;
+  c.stroke();
+  circle(c, PCX, 188.5, 3.5, [0.27, 0.28, 0.29]);
+  /* Player lights: player 1 in the link's colour (they show the host's
+   * player number; not settings). */
+  const link = info?.usb ? [1, 1, 1] : [0.2, 0.35, 1];
+  PLAYER_Y.forEach((y, i) => {
+    const on = i === 0;
+    if (on) {
+      c.fillStyle = radial(c, PCX, y, 2, 16, [[0, link, 0.55], [1, link, 0]]);
+      circle(c, PCX, y, 16);
+      c.fill();
+    }
+    c.fillStyle = css(on ? link : [0.1, 0.1, 0.1]);
+    rrect(c, PCX - 8, y - 2.5, 16, 5, 2.5);
+    c.fill();
+  });
+  pill(c, PCX, 373, 48, 26);                               /* M */
+  darkPill();
+  text(c, PCX, 373, 'M', 16, [0.4, 0.41, 0.42]);
+}
+
+function drawHome(c, col) {
+  const [x, y] = HOME_XY, lit = Math.max(...col) > 0.02;
+  if (lit) {
+    c.fillStyle = radial(c, x, y, 26, 58, [[0, col, 0.55], [1, col, 0]]);
+    circle(c, x, y, 58);
+    c.fill();
+  }
+  circle(c, x, y, 35, [0.02, 0.02, 0.02]);
+  circle(c, x, y, 29);
+  c.strokeStyle = css(lit ? lighten(col, 0.15) : [0.12, 0.12, 0.12]);
+  c.lineWidth = 4.5;
+  c.stroke();
+  circle(c, x, y, 25, [0.06, 0.06, 0.065]);
+  c.beginPath();                                           /* the "G" mark */
+  c.arc(x, y, 11, 25 * Math.PI / 180, 330 * Math.PI / 180);
+  c.lineTo(x + 11, y);
+  c.lineTo(x + 2, y);
+  c.strokeStyle = css([0.5, 0.51, 0.53]);
+  c.lineWidth = 3.5;
+  c.stroke();
+}
+
+function drawSelection(c) {
+  c.lineWidth = 2.5;
+  for (const slot of ['home', 'left', 'right']) {
+    const on = slot === ledSel || (ledSel === 'both' && slot !== 'home' && gripSource() === 'own');
+    if (!on && padHover !== slot) continue;
+    c.setLineDash(on ? [7, 5] : []);
+    c.strokeStyle = css(ACCENT, on ? 0.95 : 0.5);
+    if (slot === 'home') circle(c, HOME_XY[0], HOME_XY[1], 44);
+    else path(c, outline(PBAR[slot], 24));
+    c.stroke();
+  }
+  c.setLineDash([]);
+}
+
+function padHit(ev) {
+  const r = $('pad-canvas').getBoundingClientRect(), [ox, oy, s] = padXf;
+  const x = (ev.clientX - r.left - ox) / s, y = (ev.clientY - r.top - oy) / s;
+  if (Math.hypot(x - HOME_XY[0], y - HOME_XY[1]) <= 40) return 'home';
+  for (const sd of ['left', 'right']) if (distTo(PBAR[sd], x, y) <= 30) return sd;
+  return null;
+}
+
+/* ---- The controls ---------------------------------------------------------- */
+function seg(opts, cur, pick) {
+  return el('div', { class: 'seg' }, opts.map(([v, label]) =>
+    el('button', { class: v === cur ? 'on' : '', onclick: () => pick(v) }, label)));
+}
+
+function hsv2rgb(h, s, v) {
+  const f = n => { const k = (n + h / 60) % 6; return v - v * s * Math.max(0, Math.min(k, 4 - k, 1)); };
+  return [f(5), f(3), f(1)].map(x => Math.round(x * 255));
+}
+function rgb2hsv([r, g, b]) {
+  r /= 255; g /= 255; b /= 255;
+  const max = Math.max(r, g, b), d = max - Math.min(r, g, b);
+  let h = 0;
+  if (d) h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [(h * 60 + 360) % 360, max ? d / max : 0, max];
+}
+const hex = rgb => '#' + rgb.map(v => v.toString(16).padStart(2, '0')).join('');
+
+function sliderRow(label, input, val) {
+  return el('div', { class: 'slider-row' }, el('span', {}, label), input, el('span', { class: 'val' }, val));
+}
+
+/* A colour editor: hue / saturation / brightness, swatches and a picker,
+ * starting from get() and calling send(rgb) as it changes. */
+function colourEditor(get, send) {
+  const [h0, s0, v0] = rgb2hsv(get());
+  const mk = (max, v, cls) => el('input', { type: 'range', class: `grad ${cls}`, min: 0, max, value: Math.round(v) });
+  const hue = mk(360, h0, 'hue'), sat = mk(100, s0 * 100, 'sat'), val = mk(100, v0 * 100, 'val');
+  const vals = [el('span', { class: 'val' }), el('span', { class: 'val' }), el('span', { class: 'val' })];
+  const picker = el('input', { type: 'color', title: 'Any colour' });
+  const paint = () => {
+    const h = +hue.value, s = +sat.value / 100;
+    sat.style.background = `linear-gradient(to right, ${hex(hsv2rgb(h, 0, 1))}, ${hex(hsv2rgb(h, 1, 1))})`;
+    val.style.background = `linear-gradient(to right, #000, ${hex(hsv2rgb(h, s, 1))})`;
+    vals[0].textContent = `${hue.value}°`;
+    vals[1].textContent = `${sat.value} %`;
+    vals[2].textContent = `${val.value} %`;
+    picker.value = hex(hsv2rgb(h, s, +val.value / 100));
+  };
+  const setAll = rgb => {
+    const [h, s, v] = rgb2hsv(rgb);
+    if (s && v) hue.value = Math.round(h);
+    if (v) sat.value = Math.round(s * 100);
+    val.value = Math.round(v * 100);
+    paint();
+    send(rgb);
+  };
+  const fromHex = h => h.slice(1).match(/../g).map(x => parseInt(x, 16));
+  for (const r of [hue, sat, val]) r.addEventListener('input', () => { paint(); send(hsv2rgb(+hue.value, +sat.value / 100, +val.value / 100)); });
+  picker.addEventListener('input', () => setAll(fromHex(picker.value)));
+  paint();
+  const ed = [
+    el('div', { class: 'slider-row' }, el('span', {}, 'Hue'), hue, vals[0]),
+    el('div', { class: 'slider-row' }, el('span', {}, 'Saturation'), sat, vals[1]),
+    el('div', { class: 'slider-row' }, el('span', {}, 'Brightness'), val, vals[2]),
+    el('div', { class: 'swatches' }, PRESETS.map(p => el('button', {
+      class: 'swatch', style: `background:${p}`, title: p === '#000000' ? 'Off' : p, onclick: () => setAll(fromHex(p)),
+    })), picker),
+  ];
+  ed.setAll = setAll;
+  return ed;
+}
+
+function renderLeds() {
+  const have = !!byName.home_led_level;
+  $('tab-leds-btn').classList.toggle('hidden', !have);
+  if (!have) return;
+  const active = info?.mode ?? 0, modeName = m => (MODES[m] ?? 'the mode').replace(/ \(.*/, '');
+
+  /* Home */
+  const src = lv('home_led_source');
+  const lvl = el('input', { type: 'range', min: 0, max: 100, value: lv('home_led_level') });
+  const lvlVal = el('span', { class: 'val' }, '');
+  const showLvl = v => { lvlVal.textContent = v ? `${v} %` : 'off'; };
+  showLvl(+lvl.value);
+  lvl.addEventListener('input', () => { showLvl(+lvl.value); ledSet({ home_led_level: +lvl.value }); });
+  const home = el('section', { class: ledSel === 'home' ? 'sel' : '', id: 'led-home' },
+    el('h3', {}, 'Home button'),
+    seg([[1, "Host's colour"], [0, "Mode's colour"]], src, v => { ledSet({ home_led_source: v }); renderLeds(); }),
+    el('div', { class: 'slider-row' }, el('span', {}, 'Brightness'), lvl, lvlVal),
+    el('p', { class: 'help' }, (src
+      ? "The host's colour (Steam's) as it sends it; the mode's colour until then, and while it reconnects. "
+      : `Always the input mode's colour (now ${modeName(active)}), so the mode shows. `) +
+      "Brightness is the mode's colour's (6 % is stock's); off also hides the breathing and the pairing flash."));
+
+  /* The modes' colours (firmware with mode_* settings), per Bluetooth slot (slot_*) */
+  if (haveModeRgb()) {
+    const m = ledMode ?? active, slots = haveSlotRgb();
+    if (!slots) ledSlot = 0;
+    const sl = ledSlot, own = slotOwn(m, sl);
+    const dots = [0, 1, 2, 3].map(i => dot(homeRgb(m, i)));
+    const paintDots = () => dots.forEach((d, i) => { d.style.background = dotCss(homeRgb(m, i)); });
+    home.append(
+      el('h3', { style: 'margin-top:16px' }, slots ? 'Mode and Bluetooth slot colours' : 'Mode colours'),
+      seg(MODE_KEYS.map((_, i) => [i, modeName(i) + (i === active ? ' ●' : '')]), m, v => {
+        ledSel = 'home';
+        ledMode = v;
+        renderLeds();
+      }));
+    if (slots) {
+      home.append(el('div', { style: 'margin-top:8px' },
+        seg([0, 1, 2, 3].map(i => [i, [dots[i], `Slot ${i + 1}`]]), sl, v => {
+          ledSel = 'home';
+          ledSlot = v;
+          renderLeds();
+        })));
+    }
+    if (sl > 0) {
+      const names = slotNames(m, sl);
+      home.append(el('div', { style: 'margin-top:8px' },
+        seg([[0, "Slot 1's colour"], [1, 'Own colour']], own ? 1 : 0, v => {
+          ledSel = 'home';
+          const v1 = {};
+          if (v && !own) modeRgb(m).forEach((c, i) => { v1[names[i + 1]] = c; });   /* starts from slot 1's, sent first */
+          v1[names[0]] = v;
+          ledSet(v1);
+          renderLeds();
+        })));
+    }
+    if (sl === 0 || own) {
+      const names = sl ? slotNames(m, sl).slice(1) : modeNames(m);
+      const ed = colourEditor(() => homeRgb(m, sl), rgb => {
+        const v = {};
+        names.forEach((n, i) => { v[n] = rgb[i]; });
+        ledSet(v);
+        paintDots();                                     /* slot 1's also colours the slots that follow it */
+      });
+      const stock = modeNames(m).map(n => byName[n].def);
+      home.append(...ed,
+        el('div', { class: 'row', style: 'margin-top:10px' },
+          el('button', { onclick: () => ed.setAll(stock) }, `${modeName(m)}: stock colour`)));
+    }
+    home.append(el('p', { class: 'help' }, `Home's colour in each input mode, at full: the brightness above scales it. ● is the pad's mode now` +
+      (m !== active ? `; the drawing shows ${modeName(m)}'s, the pad ${modeName(active)}'s.` : '.') +
+      (slots ? ' Slot 1 is the mode\'s colour; slots 2 to 4 (M + B / X / Y) follow it unless they have their own.' +
+        ' Over USB and the 2.4 GHz receiver Home is in slot 1\'s colour.' : '') +
+      ' A red colour turns the low-battery flash dark instead of red.'));
+  }
+
+  /* Grips */
+  const gs = gripSource();
+  const grips = el('section', { class: ledSel !== 'home' ? 'sel' : '' },
+    el('h3', {}, 'Grip lights'),
+    seg([['hosthome', 'Host, Home first'], ['host', 'Host only'], ['own', 'Own colour']], gs, v => {
+      ledSet(v === 'own' ? { grip_led_override: 1 } : { grip_led_override: 0, grip_leds_host_only: v === 'host' ? 1 : 0 });
+      if (v === 'own' && ledSel === 'home') ledSel = 'both';
+      renderLeds();
+    }));
+  if (gs === 'own') {
+    if (ledSel === 'home') ledSel = 'both';
+    const targets = ledSel === 'both' ? ['left', 'right'] : [ledSel];
+    const ed = colourEditor(() => gripRgb(targets[0]), rgb => {
+      const v = {};
+      for (const t of targets) gripNames(t).forEach((n, i) => { v[n] = rgb[i]; });
+      ledSet(v);
+    });
+    grips.append(
+      el('div', { style: 'margin-top:12px' },
+        seg([['both', 'Both'], ['left', 'Left'], ['right', 'Right']], ledSel, v => { ledSel = v; renderLeds(); })),
+      ...ed,
+      el('p', { class: 'help' }, "These colours whatever the host sends (Steam's included). The dock's light follows the left grip."));
+  } else {
+    grips.append(el('p', { class: 'help' }, gs === 'host'
+      ? "The host's colour (Steam's) as it sends it; dark until it does, and again after it disconnects. Xbox and Switch modes send none: dark there."
+      : "The host's colour (Steam's) as it sends it; Home's colour until it does."));
+  }
+  $('led-ctl').replaceChildren(home, grips);
+  padDraw();
+}
+
+(() => {
+  const cv = $('pad-canvas');
+  cv.addEventListener('click', ev => {
+    const hit = padHit(ev);
+    if (!hit) return;
+    ledSel = hit === 'home' ? 'home' : ledSel === hit ? 'both' : hit;   /* a grip again: both */
+    renderLeds();
+  });
+  cv.addEventListener('mousemove', ev => {
+    const hit = padHit(ev);
+    if (hit !== padHover) { padHover = hit; cv.style.cursor = hit ? 'pointer' : ''; padDraw(); }
+  });
+  cv.addEventListener('mouseleave', () => { padHover = null; padDraw(); });
+})();
+
+/* ---- Calibration --------------------------------------------------------- */
+const partNames = m => Object.entries(CAL_PARTS).filter(([b]) => m & b).map(([, n]) => n).join(', ') || 'none';
+
+async function showCalStored() {
+  try {
+    const p = await pad.request(OP.CAL_GET);
+    const stored = p[0];
+    const kids = [el('p', {}, 'Stored: ', el('b', {}, partNames(stored)))];
+    if (stored & 1) {
+      kids.push(el('p', { class: 'small muted' }, AXES.map((a, i) =>
+        `${a} centre ${u16(p, 1 + 6 * i)}, travel +${u16(p, 3 + 6 * i)} / −${u16(p, 5 + 6 * i)}`).join(' · ')));
+    }
+    if (stored & 2) {
+      kids.push(el('p', { class: 'small muted' }, ['LT', 'RT'].map((t, i) =>
+        `${t} rest ${u16(p, 25 + 4 * i)}, travel ${u16(p, 27 + 4 * i)}`).join(' · ')));
+    }
+    if (stored & 4) kids.push(el('p', { class: 'small muted' }, `Gyro bias ${s16(p, 33)}, ${s16(p, 35)}, ${s16(p, 37)}`));
+    if (stored) {
+      kids.push(el('div', { class: 'row' }, Object.entries(CAL_PARTS).filter(([b]) => stored & b).map(([b, n]) =>
+        el('button', { class: 'danger', onclick: () => clearCal(+b, n) }, `Clear ${n}`))));
+    }
+    $('cal-stored').replaceChildren(...kids);
+  } catch (e) {
+    $('cal-stored').replaceChildren(el('p', { class: 'muted' }, `Calibration: ${e.message}`));
+  }
+}
+
+async function clearCal(mask, name) {
+  if (!confirm(`Clear the stored ${name} calibration? The pad learns it at runtime again.`)) return;
+  try {
+    const r = await pad.request(OP.CAL_CLEAR, [mask], { allow: [6] });
+    if (r.status === 6) toast('Cleared, but the pad could not save it.');
+    showCalStored();
+  } catch (e) { toast(e.message); }
+}
+
+function stopCalPoll() {
+  if (calTimer) { clearTimeout(calTimer); calTimer = null; }
+}
+
+/* The calibration controls for a phase (CAL.*): the only place they change. */
+function showCalPhase(phase) {
+  const running = phase === CAL.REST || phase === CAL.RANGE || phase === CAL.DONE;
+  $('cal-live').classList.toggle('hidden', !running);
+  $('cal-start').disabled = running;
+  $('cal-cancel').disabled = !running;
+  $('cal-finish').disabled = !(phase === CAL.RANGE || phase === CAL.DONE);
+  return running;
+}
+
+async function calStart() {
+  const mask = [...$('cal-parts').querySelectorAll('input:checked')].reduce((m, c) => m | +c.value, 0);
+  if (!mask) { toast('Pick at least one part.'); return; }
+  const me = pad;
+  try {
+    await me.request(OP.CAL_START, [mask]);
+  } catch (e) { if (me === pad) toast(e.message); return; }
+  if (me !== pad) return;                                  /* disconnected meanwhile */
+  showCalPhase(CAL.REST);
+  calPoll();
+}
+
+/* quiet: the check at connect (older firmware has no calibration ops). */
+async function calPoll(quiet) {
+  stopCalPoll();
+  const me = pad;
+  let p;
+  try { p = await me.request(OP.CAL_STATUS); } catch (e) { if (!quiet && me === pad) toast(e.message); return; }
+  if (me !== pad) return;                                  /* disconnected meanwhile */
+  const phase = p[0], parts = p[1], progress = p[3], restarts = p[4];
+  if (!showCalPhase(phase)) return;
+  const step = $('cal-step');
+  const restBar = $('cal-rest');
+  restBar.classList.toggle('hidden', phase !== CAL.REST);
+  if (phase === CAL.REST) {
+    step.textContent = `Step 1: let go of the sticks and triggers and lay the pad flat, still. ${progress} %` +
+      (restarts ? ` (moved: started over ${restarts}×)` : '');
+    restBar.firstElementChild.style.width = `${progress}%`;
+  } else if (phase === CAL.RANGE) {
+    step.textContent = 'Step 2: roll each stick slowly around its edge a few times, press each trigger all the way. Then Finish.';
+  } else {
+    step.textContent = 'Done measuring: Finish to store it.';
+  }
+  const ranges = [];
+  if (phase >= CAL.RANGE && parts & 1) {
+    ranges.push(el('h3', {}, 'Stick travel (needs 6000 each way)'));
+    for (let i = 0; i < 4; i++) {
+      const o = 6 + 8 * i, now = u16(p, o), lo = u16(p, o + 2), c = u16(p, o + 4), hi = u16(p, o + 6);
+      const up = hi - c, down = c - lo, ok = up >= 6000 && down >= 6000;
+      const span = 13000, pct = v => `${50 + 50 * Math.max(-1, Math.min(1, v / span))}%`;
+      const bar = el('div', { class: 'bar' },
+        el('div', { class: 'fill', style: `left:${pct(-down)}; right:calc(100% - ${pct(up)})` }),
+        el('div', { class: 'need', style: `left:${pct(-6000)}` }), el('div', { class: 'need', style: `left:${pct(6000)}` }),
+        el('div', { class: 'mark', style: `left:${pct(now - c)}` }));
+      ranges.push(el('div', { class: 'cal-axis' }, AXES[i], bar,
+        el('span', { class: ok ? 'ok small' : 'short small' }, `−${down} / +${up}`)));
+    }
+  }
+  if (phase >= CAL.RANGE && parts & 2) {
+    ranges.push(el('h3', {}, 'Trigger travel (needs 200)'));
+    for (let i = 0; i < 2; i++) {
+      const o = 38 + 6 * i, now = u16(p, o), rest = u16(p, o + 2), pressed = u16(p, o + 4);
+      const travel = rest - pressed, ok = travel >= 200;
+      const pct = v => `${Math.max(0, Math.min(100, v / 480 * 100))}%`;
+      const bar = el('div', { class: 'bar' }, el('div', { class: 'fill', style: `left:0; width:${pct(travel)}` }),
+        el('div', { class: 'need', style: `left:${pct(200)}` }), el('div', { class: 'mark', style: `left:${pct(rest - now)}` }));
+      ranges.push(el('div', { class: 'cal-axis' }, ['LT', 'RT'][i], bar, el('span', { class: ok ? 'ok small' : 'short small' }, `${travel}`)));
+    }
+  }
+  if (phase >= CAL.RANGE && parts & 4) {
+    ranges.push(el('p', { class: 'small muted' }, `Gyro bias found: ${s16(p, 50)}, ${s16(p, 52)}, ${s16(p, 54)}`));
+  }
+  $('cal-ranges').replaceChildren(...ranges);
+  calTimer = setTimeout(calPoll, link?.kind === 'serial' ? 200 : 150);
+}
+
+async function calFinish() {
+  try {
+    const r = await pad.request(OP.CAL_FINISH, [], { allow: [3, 6] });
+    if (r.status === 3) { toast(`Not far enough yet: ${partNames(r.payload[0])}. Keep moving, then Finish again.`); return; }
+    toast(r.status === 6 ? 'In use now, but NOT saved: the pad could not write it. Run it again.' :
+      `Stored. Calibrated: ${partNames(r.payload[1])}.`);
+    calEnd();
+  } catch (e) { toast(e.message); }
+}
+
+async function calCancel() {
+  try { await pad.request(OP.CAL_CANCEL); } catch (_) {}
+  toast('Cancelled: nothing stored.');
+  calEnd();
+}
+
+function calEnd() {
+  stopCalPoll();
+  showCalPhase(CAL.IDLE);
+  showCalStored();
+}
+
+/* ---- Device ------------------------------------------------------------- */
+async function refreshInfo() {
+  try { info = parseInfo(await pad.request(OP.INFO)); renderInfo(); } catch (e) { toast(e.message); }
+}
+
+async function maintenance(op, ask, after) {
+  if (ask && !confirm(ask)) return;
+  try {
+    await pad.request(op);
+    toast(after);
+    if (op === OP.DEFAULTS) { await loadAll(); return; }
+    setTimeout(() => disconnect(), 400);
+  } catch (e) {
+    if (!pad) return;                                      /* disconnected meanwhile */
+    toast(e.status === 4 ? 'Not possible now: the bootloader needs the USB cable.' : e.message);
+  }
+}
+
+/* ---- Log (serial) ------------------------------------------------------- */
+const LOG_MAX = 2000;
+function logLine(line, isCfg) {
+  if (isCfg && !$('log-cfg').checked) return;
+  const log = $('log');
+  const stick = log.scrollTop + log.clientHeight >= log.scrollHeight - 4;
+  log.append(line + '\n');
+  while (log.childNodes.length > LOG_MAX) log.removeChild(log.firstChild);
+  if (stick) log.scrollTop = log.scrollHeight;
+}
+
+/* ---- Wiring ------------------------------------------------------------- */
+const HID_FILTERS = [{ vendorId: 0x2E8A, productId: 0x10C6 }];
+const SERIAL_FILTERS = [
+  { usbVendorId: 0x3537, usbProductId: 0x01AB }, { usbVendorId: 0x3537, usbProductId: 0x0575 },
+  { usbVendorId: 0x2E8A, usbProductId: 0x10C6 },
+  { usbVendorId: 0x3537, usbProductId: 0x1053 }, { usbVendorId: 0x3537, usbProductId: 0x100B },
+];
+
+$('btn-hid').addEventListener('click', async () => {
+  try {
+    const [dev] = await navigator.hid.requestDevice({ filters: HID_FILTERS });
+    if (dev) connect(new HidLink(dev));
+  } catch (e) { toast(e.message); }
+});
+$('btn-serial').addEventListener('click', async () => {
+  try {
+    const port = await navigator.serial.requestPort({ filters: SERIAL_FILTERS });
+    connect(new SerialLink(port));
+  } catch (e) { if (e.name !== 'NotFoundError') toast(e.message); }
+});
+$('btn-disconnect').addEventListener('click', () => disconnect());
+$('tabs').addEventListener('click', e => {
+  const t = e.target.closest('button[data-tab]');
+  if (!t) return;
+  for (const b of $('tabs').querySelectorAll('button')) b.classList.toggle('active', b === t);
+  for (const s of document.querySelectorAll('section.tab')) s.classList.toggle('hidden', s.id !== `tab-${t.dataset.tab}`);
+  if (t.dataset.tab === 'cal' && pad) showCalStored();
+  if (t.dataset.tab === 'leds') padDraw();
+});
+$('cal-start').addEventListener('click', calStart);
+$('cal-finish').addEventListener('click', calFinish);
+$('cal-cancel').addEventListener('click', calCancel);
+$('dev-refresh').addEventListener('click', refreshInfo);
+$('dev-defaults').addEventListener('click', () => maintenance(OP.DEFAULTS,
+  'All settings of all profiles back to their defaults (not the mode or link)?', 'Defaults restored.'));
+$('dev-reboot').addEventListener('click', () => maintenance(OP.REBOOT, null, 'Restarting: reconnect when it is back.'));
+$('dev-bootloader').addEventListener('click', () => maintenance(OP.BOOTLOADER,
+  'Enter the USB bootloader? The pad stops working until an image is written (sudo fw-re/jlflash.sh write …) or it is reset.',
+  'The pad is in the bootloader now.'));
+$('log-clear').addEventListener('click', () => $('log').replaceChildren());
+
+/* What this browser can do, and devices allowed before (no chooser needed). */
+(async () => {
+  const hid = 'hid' in navigator, serial = 'serial' in navigator;
+  $('btn-hid').disabled = !hid;
+  $('btn-serial').disabled = !serial;
+  $('support-line').textContent = hid && serial ? '' :
+    `This browser has ${hid ? '' : 'no '}WebHID and ${serial ? '' : 'no '}WebSerial: use Chrome or Edge${location.protocol === 'http:' && location.hostname !== 'localhost' ? ', over https or localhost' : ''}.`;
+  try {
+    const known = hid ? (await navigator.hid.getDevices()).filter(d => d.vendorId === 0x2E8A && d.productId === 0x10C6) : [];
+    if (known.length) {
+      $('support-line').textContent = '';
+      const b = el('button', { class: 'primary' }, `Reconnect ${known[0].productName}`);
+      b.addEventListener('click', () => connect(new HidLink(known[0])));
+      $('intro').append(el('div', { class: 'row', style: 'margin-top:10px' }, b));
+    }
+    const ports = serial ? await navigator.serial.getPorts() : [];
+    for (const port of ports) {
+      const b = el('button', {}, `Reconnect ${new SerialLink(port).name()}`);
+      b.addEventListener('click', () => connect(new SerialLink(port)));
+      $('intro').append(el('div', { class: 'row', style: 'margin-top:10px' }, b));
+    }
+  } catch (_) {}
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (pad) drawPlots(); });
+  new ResizeObserver(() => padDraw()).observe($('pad-canvas'));
+})();
+</script>
+</body>
+</html>
