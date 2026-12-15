@@ -49,7 +49,7 @@ static u8 gp_link_rgb[3] = {0, 0, 16};  /* lit player LEDs: the link (Bluetooth 
  * waited for). Connected, the player number stays as it was: unused LEDs off. */
 #define SHOW_MS             1500            /* gp_leds_show_profile, a chosen slot */
 #define FLASH_MS            400             /* one flash period (on half, off half): Home's and the slot's */
-static const u8 gp_prof_rgb[3] = {0, 16, 0}, gp_bt_rgb[3] = {0, 0, 16}, gp_track_rgb[3] = {3, 3, 3};
+static const u8 gp_prof_rgb[3] = {0, 16, 0}, gp_bt_rgb[3] = {0, 0, 16}, gp_track_rgb[3] = {1, 1, 1};
 static volatile u8 gp_show_on;
 static volatile u32 gp_show_t0;
 static u16 gp_show_ms;

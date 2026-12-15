@@ -181,12 +181,12 @@ static void numbers_as_bars(void)
     fresh();
     gp_settings.profile = 2;
     gp_leds_show_profile();
-    CHECK_BAR(3, 0, 16, 0, 3);                           /* profile 3: three green, a dim white track */
+    CHECK_BAR(3, 0, 16, 0, 1);                           /* profile 3: three green, a dim white track (1 of 255) */
     gp_leds_show_bt_slot(1, 0);
-    CHECK_BAR(2, 0, 0, 16, 3);                           /* slot 2: two blue */
+    CHECK_BAR(2, 0, 0, 16, 1);                           /* slot 2: two blue */
     fake_ms += 1499;
     gp_leds_poll();
-    CHECK_BAR(2, 0, 0, 16, 3);
+    CHECK_BAR(2, 0, 0, 16, 1);
     fake_ms += 1;                                        /* 1.5 s: the player number */
     gp_leds_poll();
     CHECK_RGB(1, 0, 0, 16);                              /* player 1, Bluetooth blue, the rest off */
@@ -203,22 +203,22 @@ static void bt_slot_while_waiting(void)
     fresh();
     fake_ms = 0;                                         /* the flash's on half */
     gp_leds_set_bt_waiting(2, 0);
-    CHECK_BAR(3, 0, 0, 16, 3);                           /* reconnecting slot 3: steady */
+    CHECK_BAR(3, 0, 0, 16, 1);                           /* reconnecting slot 3: steady */
     fake_ms = 200;
     gp_leds_home_anim(0);
-    CHECK_BAR(3, 0, 0, 16, 3);
+    CHECK_BAR(3, 0, 0, 16, 1);
     gp_leds_set_bt_waiting(2, 1);                        /* a new host waited for: the fill flashes */
-    CHECK_BAR(0, 0, 0, 0, 3);                            /* the off half: the track only */
+    CHECK_BAR(0, 0, 0, 0, 1);                            /* the off half: the track only */
     gp_leds_home_anim(1);
-    CHECK_BAR(0, 0, 0, 0, 3);
+    CHECK_BAR(0, 0, 0, 0, 1);
     CHECK_RGB(HOME, 0, 0, 0);                            /* with Home */
     fake_ms = 400;
     gp_leds_home_anim(1);
-    CHECK_BAR(3, 0, 0, 16, 3);
+    CHECK_BAR(3, 0, 0, 16, 1);
     CHECK(frame[HOME][0] != 0);
     gp_leds_show_bt_slot(0, 1000);                       /* a host connected: its slot for 1 s */
     gp_leds_set_bt_waiting(-1, 0);
-    CHECK_BAR(1, 0, 0, 16, 3);
+    CHECK_BAR(1, 0, 0, 16, 1);
     fake_ms += 1000;
     gp_leds_poll();
     CHECK_RGB(1, 0, 0, 16);                              /* then the player number */
