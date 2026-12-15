@@ -18,10 +18,17 @@ static u8 gp_host_rgb[3];
 static u8 gp_host_set;
 static u8 gp_err_rgb[3], gp_err;          /* gp_leds_set_error_colour: Home in this, not the mode's */
 
-/* The input mode's colour at full (gp_settings.mode_rgb). */
+static u8 gp_colour_slot;               /* gp_leds_set_colour_slot: 0 .. GP_BT_SLOTS - 1 */
+
+/* The input mode's colour at full (gp_settings.mode_rgb), or in Bluetooth
+ * slots 2.. the slot's own if it has one (gp_settings.slot_rgb). */
 static const u8 *mode_rgb(void)
 {
-    return gp_settings.mode_rgb[gp_settings.mode <= GP_MODE_LAST ? gp_settings.mode : GP_MODE_STEAM];
+    int m = gp_settings.mode <= GP_MODE_LAST ? gp_settings.mode : GP_MODE_STEAM;
+    if (gp_colour_slot > 0 && gp_colour_slot < GP_BT_SLOTS && gp_settings.slot_rgb[m][gp_colour_slot - 1][0]) {
+        return &gp_settings.slot_rgb[m][gp_colour_slot - 1][1];
+    }
+    return gp_settings.mode_rgb[m];
 }
 
 /* Home's colour: the mode's at gp_settings.home_led_level % of full, where
@@ -210,6 +217,15 @@ void gp_leds_set_searching(int on)
 {
     if (on != gp_searching) {
         gp_searching = on;
+        gp_leds_update();
+    }
+}
+
+void gp_leds_set_colour_slot(int slot)
+{
+    slot = slot < 0 || slot >= GP_BT_SLOTS ? 0 : slot;
+    if (slot != gp_colour_slot) {
+        gp_colour_slot = slot;
         gp_leds_update();
     }
 }

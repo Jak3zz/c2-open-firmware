@@ -9,7 +9,8 @@ script's `--help` (or its header) has the details.
 
 - **`c2cfg.html`**: the configurator in the browser (Chrome or Edge):
   settings, profiles with response plots, button remap and turbo, the
-  LEDs (Home and the grips, on a drawing of the pad), calibration, device
+  LEDs (Home per mode and Bluetooth slot, the grips, on a drawing of the
+  pad), calibration, device
   info, the debug log. Connects over WebHID in Steam
   mode (Bluetooth, USB, the receiver) or WebSerial over the debug log port
   in any mode. Open the file, or serve it:

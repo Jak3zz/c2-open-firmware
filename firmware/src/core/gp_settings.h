@@ -54,6 +54,9 @@ struct gp_settings {
      * them), not touched by the defaults (they are pairings). */
     u8 bt_slot[GP_MODE_LAST + 1];       /* the slot in use, 0 .. GP_BT_SLOTS - 1 */
     u8 bt_slot_addr[GP_MODE_LAST + 1][GP_BT_SLOTS][6];  /* each slot's host, all 0: none yet */
+    /* Home's colour per mode in Bluetooth slots 2.. (slot 1: mode_rgb): own
+     * (1: R G B below, 0: slot 1's, the default), R, G, B at full. */
+    u8 slot_rgb[GP_MODE_LAST + 1][GP_BT_SLOTS - 1][4];
 };
 enum gp_home_src { GP_HOME_MODE, GP_HOME_HOST };
 extern struct gp_settings gp_settings;

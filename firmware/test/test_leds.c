@@ -228,6 +228,29 @@ static void bt_slot_while_waiting(void)
     gp_leds_set_searching(0);
 }
 
+static void home_per_bt_slot(void)
+{
+    fresh();
+    gp_settings.home_led_source = GP_HOME_MODE;
+    gp_leds_set_colour_slot(2);
+    CHECK_RGB(HOME, 15, 9, 0);                           /* slot 3, no colour of its own: the mode's */
+    u8 *s3 = gp_settings.slot_rgb[GP_MODE_STEAM][1];
+    s3[0] = 1; s3[1] = 0; s3[2] = 255; s3[3] = 255;
+    gp_leds_update();
+    CHECK_RGB(HOME, 0, 15, 15);                          /* its own, at home_led_level */
+    CHECK_RGB(LEFT, 0, 15, 15);                          /* the grips take Home's until the host sends one */
+    gp_leds_set_colour_slot(0);
+    CHECK_RGB(HOME, 15, 9, 0);                           /* slot 1 (and USB, the receiver): the mode's */
+    gp_leds_set_colour_slot(1);
+    CHECK_RGB(HOME, 15, 9, 0);                           /* slot 2: not its own */
+    gp_settings.mode = GP_MODE_XBOX;
+    gp_leds_set_colour_slot(2);
+    gp_leds_update();
+    CHECK_RGB(HOME, 2, 15, 2);                           /* per mode: Xbox's slot 3 follows Xbox */
+    gp_settings.mode = GP_MODE_STEAM;
+    gp_leds_set_colour_slot(0);
+}
+
 int main(void)
 {
     RUN(defaults_as_before_the_settings);
@@ -238,8 +261,9 @@ int main(void)
     RUN(low_battery_over_home);
     RUN(stock_mode_colours_by_default);
     RUN(own_mode_colour);
-    RUN(error_colour_as_it_is);
     RUN(numbers_as_bars);
     RUN(bt_slot_while_waiting);
+    RUN(home_per_bt_slot);
+    RUN(error_colour_as_it_is);                          /* last: the error colour stays */
     return t_done("test_leds");
 }

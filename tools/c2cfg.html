@@ -11,7 +11,8 @@
     - WebHID: the SInput HID device (Steam mode: USB, Bluetooth, receiver);
     - WebSerial: the USB debug log port ("cfg <hex>" / "cfg> <hex>"), the
       pad on its cable or the receiver, any mode.
-  Chrome or Edge; open this file directly (file://) or from localhost.
+  Chrome or Edge; open this file directly (file://), from localhost, or
+  over https (GitHub Pages).
   No libraries, no network. Settings come from the pad's own table (LIST),
   so new firmware settings show up without changes here.
 -->
@@ -106,6 +107,7 @@ canvas.plot { width: 240px; height: 240px; border: 1px solid var(--line); border
 .seg button { border: none; border-radius: 0; border-right: 1px solid var(--line); padding: 6px 11px; font-size: 14px; }
 .seg button:last-child { border-right: none; }
 .seg button.on { background: var(--accent); color: var(--accent-text); }
+.dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; box-shadow: 0 0 0 1px var(--line); }
 .slider-row { display: grid; grid-template-columns: 84px 1fr 46px; gap: 10px; align-items: center; margin-top: 10px; }
 .slider-row .val { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; }
 input.grad { -webkit-appearance: none; appearance: none; height: 12px; border-radius: 6px; margin: 0; }
@@ -483,6 +485,7 @@ async function connect(newLink) {
 async function disconnect(quiet) {
   stopCalPoll();
   ledMode = null;                                          /* the next pad's mode first */
+  ledSlot = 0;
   showCalPhase(CAL.IDLE);
   if (link) {
     const l = link;
@@ -715,7 +718,7 @@ function drawPlots(live, liveName) {
  * x 585 design units; shapes for the left half, mirrored about x = PCX). The
  * settings (docs/config-protocol.md, keys 6..15) are sent as they change:
  * one SET at a time, the newest value of each (a slider drag coalesces). */
-const LED_SETTING = /^(home_led_|grip_|mode_(steam|xbox|ds4|switch)_)/;
+const LED_SETTING = /^(home_led_|grip_|(mode|slot)_(steam|xbox|ds4|switch)_)/;
 const MODE_RGB = { 0: [16, 9, 0], 1: [2, 16, 2], 2: [0, 5, 16], 3: [16, 0, 1] };   /* firmware without mode_* settings: 16 = stock's level */
 const MODE_KEYS = ['steam', 'xbox', 'ds4', 'switch'];                                  /* enum gp_mode: the settings' names */
 const PRESETS = ['#ff0000', '#ff4000', '#ffff00', '#00ff00', '#00ffff', '#0000ff', '#8000ff', '#ff00ff', '#ffffff', '#000000'];
@@ -825,7 +828,7 @@ function text(c, x, y, s, size, rgb, bold = false, family = 'system-ui, sans-ser
 
 /* ---- What the LEDs show, from the settings (as core/gp_leds.c) ----------- */
 const ledPending = new Map();
-let ledBusy = false, ledSel = 'both', ledMode = null, padXf = [0, 0, 1], padHover = null;
+let ledBusy = false, ledSel = 'both', ledMode = null, ledSlot = 0, padXf = [0, 0, 1], padHover = null;
 const lv = n => ledPending.has(n) ? ledPending.get(n) : (byName[n]?.value ?? 0);
 const gripNames = s => ['r', 'g', 'b'].map(k => `grip_${s}_${k}`);
 const gripRgb = s => gripNames(s).map(lv);
@@ -834,11 +837,19 @@ const shown = rgb => rgb.map(v => Math.pow(Math.max(0, Math.min(255, v)) / 255, 
 const modeNames = m => ['r', 'g', 'b'].map(k => `mode_${MODE_KEYS[m]}_${k}`);
 const haveModeRgb = () => !!byName.mode_steam_r;
 const modeRgb = m => haveModeRgb() ? modeNames(m).map(lv) : (MODE_RGB[m] || MODE_RGB[0]).map(v => Math.min(255, v * 16));
-/* Home as the pad shows it in mode m (default: the one being edited, else the pad's). */
-function homeLed(m = ledMode ?? info?.mode ?? 0) {
+/* Bluetooth slots 2..4 (s = 1..3): own (0 / 1), R, G, B; slot 1 is the mode's colour. */
+const slotNames = (m, s) => ['own', 'r', 'g', 'b'].map(k => `slot_${MODE_KEYS[m]}_${s + 1}_${k}`);
+const haveSlotRgb = () => !!byName.slot_steam_2_own;
+const slotOwn = (m, s) => s > 0 && haveSlotRgb() && !!lv(slotNames(m, s)[0]);
+/* Home's colour at full in mode m, Bluetooth slot s (0..3). */
+const homeRgb = (m, s) => slotOwn(m, s) ? slotNames(m, s).slice(1).map(lv) : modeRgb(m);
+/* Home as the pad shows it in mode m, slot s (default: the ones being edited, else the pad's mode). */
+function homeLed(m = ledMode ?? info?.mode ?? 0, s = ledSlot) {
   const level = lv('home_led_level');
-  return modeRgb(m).map(v => Math.min(255, Math.floor((v * level + 50) / 100)));
+  return homeRgb(m, s).map(v => Math.min(255, Math.floor((v * level + 50) / 100)));
 }
+const dotCss = rgb => `rgb(${shown(rgb).map(v => Math.round(v * 255))})`;
+const dot = rgb => el('span', { class: 'dot', style: `background:${dotCss(rgb)}` });
 function gripSource() {
   return lv('grip_led_override') ? 'own' : lv('grip_leds_host_only') ? 'host' : 'hosthome';
 }
@@ -1217,28 +1228,58 @@ function renderLeds() {
       : `Always the input mode's colour (now ${modeName(active)}), so the mode shows. `) +
       "Brightness is the mode's colour's (6 % is stock's); off also hides the breathing and the pairing flash."));
 
-  /* The modes' colours (firmware with mode_* settings) */
+  /* The modes' colours (firmware with mode_* settings), per Bluetooth slot (slot_*) */
   if (haveModeRgb()) {
-    const m = ledMode ?? active;
-    const ed = colourEditor(() => modeRgb(m), rgb => {
-      const v = {};
-      modeNames(m).forEach((n, i) => { v[n] = rgb[i]; });
-      ledSet(v);
-    });
-    const stock = modeNames(m).map(n => byName[n].def);
+    const m = ledMode ?? active, slots = haveSlotRgb();
+    if (!slots) ledSlot = 0;
+    const sl = ledSlot, own = slotOwn(m, sl);
+    const dots = [0, 1, 2, 3].map(i => dot(homeRgb(m, i)));
+    const paintDots = () => dots.forEach((d, i) => { d.style.background = dotCss(homeRgb(m, i)); });
     home.append(
-      el('h3', { style: 'margin-top:16px' }, 'Mode colours'),
+      el('h3', { style: 'margin-top:16px' }, slots ? 'Mode and Bluetooth slot colours' : 'Mode colours'),
       seg(MODE_KEYS.map((_, i) => [i, modeName(i) + (i === active ? ' ●' : '')]), m, v => {
         ledSel = 'home';
         ledMode = v;
         renderLeds();
-      }),
-      ...ed,
-      el('div', { class: 'row', style: 'margin-top:10px' },
-        el('button', { onclick: () => ed.setAll(stock) }, `${modeName(m)}: stock colour`)),
-      el('p', { class: 'help' }, `Home's colour in each input mode, at full: the brightness above scales it. ● is the pad's mode now` +
-        (m !== active ? `; the drawing shows ${modeName(m)}'s, the pad ${modeName(active)}'s.` : '.') +
-        ' A red mode colour turns the low-battery flash dark instead of red.'));
+      }));
+    if (slots) {
+      home.append(el('div', { style: 'margin-top:8px' },
+        seg([0, 1, 2, 3].map(i => [i, [dots[i], `Slot ${i + 1}`]]), sl, v => {
+          ledSel = 'home';
+          ledSlot = v;
+          renderLeds();
+        })));
+    }
+    if (sl > 0) {
+      const names = slotNames(m, sl);
+      home.append(el('div', { style: 'margin-top:8px' },
+        seg([[0, "Slot 1's colour"], [1, 'Own colour']], own ? 1 : 0, v => {
+          ledSel = 'home';
+          const v1 = {};
+          if (v && !own) modeRgb(m).forEach((c, i) => { v1[names[i + 1]] = c; });   /* starts from slot 1's, sent first */
+          v1[names[0]] = v;
+          ledSet(v1);
+          renderLeds();
+        })));
+    }
+    if (sl === 0 || own) {
+      const names = sl ? slotNames(m, sl).slice(1) : modeNames(m);
+      const ed = colourEditor(() => homeRgb(m, sl), rgb => {
+        const v = {};
+        names.forEach((n, i) => { v[n] = rgb[i]; });
+        ledSet(v);
+        paintDots();                                     /* slot 1's also colours the slots that follow it */
+      });
+      const stock = modeNames(m).map(n => byName[n].def);
+      home.append(...ed,
+        el('div', { class: 'row', style: 'margin-top:10px' },
+          el('button', { onclick: () => ed.setAll(stock) }, `${modeName(m)}: stock colour`)));
+    }
+    home.append(el('p', { class: 'help' }, `Home's colour in each input mode, at full: the brightness above scales it. ● is the pad's mode now` +
+      (m !== active ? `; the drawing shows ${modeName(m)}'s, the pad ${modeName(active)}'s.` : '.') +
+      (slots ? ' Slot 1 is the mode\'s colour; slots 2 to 4 (M + B / X / Y) follow it unless they have their own.' +
+        ' Over USB and the 2.4 GHz receiver Home is in slot 1\'s colour.' : '') +
+      ' A red colour turns the low-battery flash dark instead of red.'));
   }
 
   /* Grips */

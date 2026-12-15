@@ -72,7 +72,7 @@ at your own risk.
 **LEDs**: Home breathes while reconnecting and flashes in pairing mode, in
 the mode's colour (Steam yellow, Xbox green, DS4 blue, Switch red: stock's combos and colours); connected, it takes the host's
 colour (Switch mode: red). The configurator's LEDs tab (`tools/c2cfg.html`)
-changes that: Home always in the mode's colour, the modes' colours and how bright, the grips
+changes that: Home always in the mode's colour, the modes' colours (and per Bluetooth slot) and how bright, the grips
 dark until the host sends a colour, or in colours of their own. The player LEDs show the player number in the link's colour
 (Bluetooth blue, USB white, receiver purple); while the receiver searches, all four purple. Not connected over
 Bluetooth, they show the slot as a blue bar (LEDs 1..n blue, the rest dim white; flashing with Home while a new

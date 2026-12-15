@@ -12,12 +12,14 @@
 
 /* ---- Keys (stable: clients store them) --------------------------------------
  * 1..: global; 0x10..: per-profile tuning; 0x40 + i: map of button i;
- * 0x60 + i: turbo of button i; 0x80..: the modes' colours (global). */
+ * 0x60 + i: turbo of button i; 0x80..: the modes' colours (global);
+ * 0x90..: Home's colour per mode in Bluetooth slots 2..4 (global). */
 enum {
     K_RUMBLE_LEVEL = 1, K_MODE = 2, K_IDLE_OFF_MIN = 3, K_PROFILE = 4, K_LINK = 5,
     K_HOME_LEDS = 6, K_GRIP_HOST_ONLY = 7, K_HOME_SOURCE = 8, K_GRIP_OVERRIDE = 9,
     K_GRIP_RGB = 10,                    /* 10..15: left R G B, right R G B */
     K_MODE_RGB = 0x80,                  /* 0x80 + 3 * mode + k: the modes' colours, R G B */
+    K_SLOT_RGB = 0x90,                  /* 0x90 + 12 * mode + 4 * (slot - 2) + k: slot 2..4 (as shown): own, R, G, B */
     K_STICK_DZ = 0x10, K_STICK_OUTER, K_STICK_ANTI, K_STICK_CURVE,
     K_TRIG_DZ, K_TRIG_OUTER, K_HAIR, K_TURBO_RATE,
     K_MAP = 0x40, K_TURBO = 0x60,
@@ -38,7 +40,8 @@ const char *const gp_map_names[GP_MAP_N] = {
 /* The fixed part of the table: offsets into struct gp_settings (global) or
  * struct gp_profile (per profile). The map / turbo keys are generated. */
 struct fixed {
-    u8 key, flags, min, max, def, off;
+    u8 key, flags, min, max, def;
+    u16 off;                            /* past 255: the slot colours */
     const char *name;
 };
 #define G(f)    offsetof(struct gp_settings, f)
@@ -72,6 +75,21 @@ static const struct fixed fixed[] = {
     MODE_RGB(GP_MODE_DS4, "ds4", 0, 80, 255),
     MODE_RGB(GP_MODE_SWITCH, "switch", 255, 0, 16),
 #undef MODE_RGB
+    /* Home per mode in Bluetooth slots 2..4: slot 1's (the mode's) unless
+     * own; the own colour starts as the mode's stock one. */
+#define SLOT_RGB(m, name, s, r, g, b) \
+    { K_SLOT_RGB + 12 * (m) + 4 * ((s) - 2), 0, 0, 1, 0, G(slot_rgb[m][(s) - 2][0]), "slot_" name "_" #s "_own" }, \
+    { K_SLOT_RGB + 12 * (m) + 4 * ((s) - 2) + 1, 0, 0, 255, r, G(slot_rgb[m][(s) - 2][1]), "slot_" name "_" #s "_r" }, \
+    { K_SLOT_RGB + 12 * (m) + 4 * ((s) - 2) + 2, 0, 0, 255, g, G(slot_rgb[m][(s) - 2][2]), "slot_" name "_" #s "_g" }, \
+    { K_SLOT_RGB + 12 * (m) + 4 * ((s) - 2) + 3, 0, 0, 255, b, G(slot_rgb[m][(s) - 2][3]), "slot_" name "_" #s "_b" }
+#define SLOTS_RGB(m, name, r, g, b) \
+    SLOT_RGB(m, name, 2, r, g, b), SLOT_RGB(m, name, 3, r, g, b), SLOT_RGB(m, name, 4, r, g, b)
+    SLOTS_RGB(GP_MODE_STEAM, "steam", 255, 144, 0),
+    SLOTS_RGB(GP_MODE_XBOX, "xbox", 32, 255, 32),
+    SLOTS_RGB(GP_MODE_DS4, "ds4", 0, 80, 255),
+    SLOTS_RGB(GP_MODE_SWITCH, "switch", 255, 0, 16),
+#undef SLOTS_RGB
+#undef SLOT_RGB
     { K_STICK_DZ, GP_SET_F_PROFILE, 0, 50, 4, P(stick_deadzone), "stick_deadzone" },
     { K_STICK_OUTER, GP_SET_F_PROFILE, 0, 30, 0, P(stick_outer), "stick_outer" },
     { K_STICK_ANTI, GP_SET_F_PROFILE, 0, 50, 0, P(stick_anti_deadzone), "stick_anti_deadzone" },

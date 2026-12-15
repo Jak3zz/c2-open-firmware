@@ -790,6 +790,7 @@ static void gp_poll(void *priv)
         shown = link;
     }
     gp_low_battery_poll(connected && !gp_power_home_held() && !gp_power_off_pending());   /* dark on purpose: leave it */
+    gp_leds_set_colour_slot(!wired && !gp_bt_receiver() ? gp_bt_slot() : 0);   /* Home: the slot's colour */
     if (!connected && !gp_power_home_held()) {
         gp_leds_home_anim(gp_bt_pairing());
     }

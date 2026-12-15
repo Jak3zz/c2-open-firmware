@@ -40,6 +40,9 @@ void gp_leds_show_bt_slot(int slot, int ms);   /* the Bluetooth slot (0..3), blu
 /* Poll: not connected over Bluetooth, waiting on slot (-1: not), the fill
  * flashing with Home while a new host is waited for (pairing). */
 void gp_leds_set_bt_waiting(int slot, int flash);
+/* Poll: Home's colour is Bluetooth slot `slot`'s (0 .. 3: gp_settings.slot_rgb
+ * for 1.., unless it follows the mode's); 0 on USB and the receiver. */
+void gp_leds_set_colour_slot(int slot);
 void gp_leds_poll(void);                /* every GP_POLL_MS */
 
 /* Poll, while no host is connected. */

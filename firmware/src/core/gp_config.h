@@ -58,6 +58,8 @@ enum {
 #define GP_CFG_KEY_LEDS_LAST 15
 #define GP_CFG_KEY_MODE_RGB_FIRST 0x80  /* the modes' colours (0x80 .. 0x8B): the LEDs follow too */
 #define GP_CFG_KEY_MODE_RGB_LAST 0x8B
+#define GP_CFG_KEY_SLOT_RGB_FIRST 0x90  /* Home per mode in Bluetooth slots 2..4 (0x90 .. 0xBF): the LEDs follow too */
+#define GP_CFG_KEY_SLOT_RGB_LAST 0xBF
 
 void gp_config_request(const u8 *c, int size);  /* any context: the request after the report ID */
 void gp_config_poll(void);                      /* every GP_POLL_MS: answers a waiting request */
