@@ -40,9 +40,15 @@ static u8 gp_per_led[GP_LEDS_MAX][3];
 enum { PER_LED_OFF, PER_LED_BUT_PLAYERS, PER_LED_ALL };   /* the host's per-LED colours cover ... */
 static u8 gp_per_led_on;
 static u8 gp_link_rgb[3] = {0, 0, 16};  /* lit player LEDs: the link (Bluetooth blue, USB white, receiver purple) */
+/* For a moment one player LED shows a number: the tuning profile in green,
+ * the Bluetooth slot in cyan (unlike the link colours: blue, white, the
+ * receiver's purple). */
 #define PROFILE_SHOW_MS     1000
+static const u8 gp_prof_rgb[3] = {0, 16, 0}, gp_slot_rgb[3] = {0, 14, 16};
 static volatile u8 gp_prof_on;
-static volatile u32 gp_prof_t0;         /* showing the profile number (purple, the profile's LED) */
+static volatile u32 gp_prof_t0;
+static u8 gp_show_k;                    /* the LED (0..3) */
+static const u8 *gp_show_rgb = gp_prof_rgb;
 static u8 gp_searching;                 /* receiver link, not connected: all player LEDs purple */
 static const u8 gp_receiver_rgb[3] = {10, 0, 16};
 
@@ -108,7 +114,7 @@ static int player_index(int slot)
  * The dock's LED follows the left grip. */
 void gp_leds_update(void)
 {
-    static const u8 off[3] = {0, 0, 0}, prof_rgb[3] = {12, 0, 16};
+    static const u8 off[3] = {0, 0, 0};
     u8 player = gp_player ? gp_player : 1;
     int home_host = gp_settings.home_led_source == GP_HOME_HOST, grip_own = gp_settings.grip_led_override;
     u8 home[3], grip[2][3];
@@ -145,7 +151,7 @@ void gp_leds_update(void)
             c = gp_receiver_rgb;                         /* receiver link, not connected */
         }
         if (k >= 0 && gp_prof_on) {
-            c = k == gp_settings.profile ? prof_rgb : off;   /* the profile number, for a moment */
+            c = k == gp_show_k ? gp_show_rgb : off;      /* the profile or slot number, for a moment */
         }
         if (i == gp_board_info.leds.home && gp_lowbat_lit) {
             c = lowbat_rgb();
@@ -181,11 +187,23 @@ void gp_leds_set_searching(int on)
     }
 }
 
-void gp_leds_show_profile(void)
+static void gp_leds_show(int k, const u8 *rgb)
 {
+    gp_show_k = k;
+    gp_show_rgb = rgb;
     gp_prof_t0 = gp_ms();                                /* before the flag: the poll reads the flag first */
     gp_prof_on = 1;
     gp_leds_update();
+}
+
+void gp_leds_show_profile(void)
+{
+    gp_leds_show(gp_settings.profile, gp_prof_rgb);
+}
+
+void gp_leds_show_bt_slot(int slot)
+{
+    gp_leds_show(slot, gp_slot_rgb);
 }
 
 void gp_leds_poll(void)

@@ -57,7 +57,7 @@ at your own risk.
 |---|---|
 | Home | power on |
 | Home held 5 s | power off (the LEDs go dark; off on release) |
-| Home + Capture held 3 s | pairing mode |
+| Home + Capture held 3 s | pairing mode (for the current Bluetooth slot: forgets only its host) |
 | Home + Capture tapped, USB cable in | USB input on / off (the cable alone only charges and gives the debug log) |
 | Home + A held 3 s | Steam mode (SInput; stock's HID / Android combo) |
 | Home + X held 3 s | Xbox mode |
@@ -65,7 +65,8 @@ at your own risk.
 | Home + Y held 3 s | Switch mode |
 | Home + M held 3 s | link: Bluetooth ↔ the C2 receiver |
 | M + Up / Down | rumble strength (1 s of rumble at the new level) |
-| M + Left / Right | profile (shown on the player LEDs) |
+| M + Left / Right | profile (shown on the player LEDs, green) |
+| M + A / B / X / Y | Bluetooth slot 1 / 2 / 3 / 4: a host of its own in each mode (shown on the player LEDs, cyan); an empty slot waits for a new host (Home flashes) |
 | Home + Options, USB in, at power-on or held 2 s | USB bootloader (for flashing) |
 
 **LEDs**: Home breathes while reconnecting and flashes in pairing mode, in

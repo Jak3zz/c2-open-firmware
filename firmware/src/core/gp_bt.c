@@ -20,6 +20,7 @@
 #include "gp_settings.h"
 #include "gp_power.h"
 #include "gp_log.h"
+#include "gp_leds.h"
 
 extern void bt_set_local_name(char *name, u8 len);   /* apps/hid/modules/user_cfg.c (no header) */
 extern int edr_hid_is_busy(void);                     /* apps/hid/modules/bt/edr_hid_user.c (no header) */
@@ -137,6 +138,7 @@ static volatile u8 gp_acl_up;           /* ACL link up (HCI events) */
 static u8 gp_pairing_on;
 static u8 gp_suspended;                /* wired: Bluetooth stays out of the way */
 static u8 gp_recover_reconnect;         /* we dropped the link to recover: reconnect */
+static u8 gp_slot_reconnect;            /* the link is closing for a slot change or a wrong host: then the slot's */
 static volatile u32 gp_rx_page_since;   /* receiver link: jiffies_msec of our page out | 1, 0: none */
 u32 gp_bt_sent;
 volatile int gp_hid_send_err;
@@ -216,6 +218,147 @@ int gp_bt_get_report(u16 cid, const u8 *packet, int size)
     return 1;
 }
 
+/* ---- Bluetooth slots ---------------------------------------------------------
+ * Up to GP_BT_SLOTS hosts in each mode, one per slot (M + A / B / X / Y:
+ * gp_core.c); the pad connects to the current slot's host only. Each mode
+ * keeps its identity and its bonds (above); gp_settings.bt_slot_addr keeps
+ * which bonded host is in which slot, as the SDK's standard_keyboard example
+ * keeps one host per channel (its pages by address, its delete_link_key, its
+ * "address is not match" disconnect). An empty slot waits for a new host
+ * (pairing mode: Home flashes) and takes the first one that connects; slot
+ * 1 with nothing stored yet (firmware before slots) reconnects to the last
+ * host as before and takes it. The receiver link has none: one receiver. */
+extern void delete_link_key(bd_addr_t *bd_addr, u8 id);     /* btstack.a */
+extern u8 get_remote_dev_info_index(void);                  /* btstack.a */
+
+static int gp_slot_mode(void)
+{
+    return gp_settings.mode <= GP_MODE_LAST ? gp_settings.mode : GP_MODE_STEAM;
+}
+
+int gp_bt_slot(void)
+{
+    u8 s = gp_settings.bt_slot[gp_slot_mode()];
+    return s < GP_BT_SLOTS ? s : 0;
+}
+
+static u8 *gp_slot_addr(int slot)
+{
+    return gp_settings.bt_slot_addr[gp_slot_mode()][slot];
+}
+
+static int gp_addr_set(const u8 *a)
+{
+    return (a[0] | a[1] | a[2] | a[3] | a[4] | a[5]) != 0;
+}
+
+static int gp_slots_any(void)
+{
+    for (int s = 0; s < GP_BT_SLOTS; s++) {
+        if (gp_addr_set(gp_slot_addr(s))) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void gp_log_addr(const char *what, const u8 *a)
+{
+    gp_log("bt: slot %d: %s %02x:%02x:%02x:%02x:%02x:%02x", gp_bt_slot() + 1, what,
+           a[5], a[4], a[3], a[2], a[1], a[0]);
+}
+
+/* Connect as the slot says (or, on the receiver link, to the receiver):
+ * at start, after USB, after a slot change or a wrong host's drop. */
+static void gp_bt_connect_slot(void)
+{
+    if (gp_bt_receiver()) {
+        if (bt_connect_phone_back_start()) {
+            gp_rx_page_since = jiffies_msec() | 1;
+        } else {
+            bt_wait_phone_connect_control(1);
+        }
+        return;
+    }
+    u8 *a = gp_slot_addr(gp_bt_slot());
+    if (gp_addr_set(a)) {
+        gp_log_addr("connecting to", a);
+        user_send_cmd_prepare(USER_CTRL_START_CONNEC_VIA_ADDR, 6, a);
+    } else if (gp_bt_slot() == 0 && !gp_slots_any() && bt_connect_phone_back_start()) {
+        gp_log("bt: slot 1: the last host (nothing stored yet)");
+    } else {
+        gp_log("bt: slot %d: empty, waiting for a new host", gp_bt_slot() + 1);
+        gp_pairing_on = 1;                               /* Home flashes: pair a host to this slot */
+        gp_power_restart_idle();
+        bt_wait_phone_connect_control(1);
+    }
+}
+
+/* BT_STATUS_FIRST_CONNECTED: the host's address. A slot with a host takes
+ * only that host; an empty one the first host not in another slot. */
+static void gp_slot_connected(const u8 *addr)
+{
+    if (gp_bt_receiver()) {
+        return;
+    }
+    int s = gp_bt_slot();
+    u8 *a = gp_slot_addr(s);
+    if (gp_addr_set(a)) {
+        if (memcmp(a, addr, 6)) {
+            gp_log_addr("not this slot's host, dropping", addr);
+            user_send_cmd_prepare(USER_CTRL_DISCONNECTION_HCI, 0, NULL);
+            gp_slot_reconnect = 1;
+        }
+        return;
+    }
+    for (int t = 0; t < GP_BT_SLOTS; t++) {
+        if (t != s && !memcmp(gp_slot_addr(t), addr, 6)) {
+            gp_log_addr("another slot's host, dropping", addr);
+            user_send_cmd_prepare(USER_CTRL_DISCONNECTION_HCI, 0, NULL);
+            gp_slot_reconnect = 1;
+            return;
+        }
+    }
+    memcpy(a, addr, 6);
+    gp_settings_changed();
+    gp_log_addr("host saved", addr);
+}
+
+/* M + A / B / X / Y (gp_core.c, poll context): slot `slot` from now on in
+ * this mode; the current host is dropped and the slot's connected (or, if
+ * empty, a new host waited for). On USB only the choice changes: the slot's
+ * host comes when the cable goes. */
+void gp_bt_slot_select(int slot)
+{
+    if (slot < 0 || slot >= GP_BT_SLOTS) {
+        return;
+    }
+    if (gp_bt_receiver()) {
+        gp_log("bt: slots: none on the receiver link");
+        return;
+    }
+    gp_leds_show_bt_slot(slot);
+    if (slot == gp_bt_slot()) {
+        gp_log("bt: slot %d already", slot + 1);
+        return;
+    }
+    gp_settings.bt_slot[gp_slot_mode()] = slot;
+    gp_settings_changed();
+    gp_log("bt: slot %d", slot + 1);
+    if (gp_suspended) {
+        return;
+    }
+    gp_pairing_on = 0;
+    gp_recover_reconnect = 0;
+    user_send_cmd_prepare(USER_CTRL_PAGE_CANCEL, 0, NULL);   /* the old slot's page, if one is out */
+    if (gp_acl_up) {
+        gp_bt_disconnect();
+        gp_slot_reconnect = 1;                           /* gp_bt_poll: the new slot once the link is down */
+    } else {
+        gp_bt_connect_slot();
+    }
+}
+
 void gp_bt_init(void)
 {
     const char *name = gp_board_info.name;
@@ -276,11 +419,7 @@ void gp_bt_after_init(void)
         set_bt_vm_interface(SWITCH_BOND_VM, bt_vm_interface()); /* Switch mode's own bonds */
     }
     btstack_edr_start_after_init(0);
-    if (bt_connect_phone_back_start()) {
-        gp_rx_page_since = jiffies_msec() | 1;
-    } else {
-        bt_wait_phone_connect_control(1);
-    }
+    gp_bt_connect_slot();
 }
 
 static void gp_tx_done(void)
@@ -565,6 +704,9 @@ int gp_bt_event(struct sys_event *e)
         if ((u32)e->arg == SYS_BT_EVENT_TYPE_CON_STATUS) {
             gp_log("bt: status event %d", e->u.bt.event);
             bt_comm_edr_status_event_handler(&e->u.bt);
+            if (e->u.bt.event == BT_STATUS_FIRST_CONNECTED || e->u.bt.event == BT_STATUS_SECOND_CONNECTED) {
+                gp_slot_connected(e->u.bt.args);
+            }
         } else if ((u32)e->arg == SYS_BT_EVENT_TYPE_HCI_STATUS) {
             gp_bt_hci_event(&e->u.bt);
         }
@@ -620,10 +762,9 @@ void gp_bt_suspend(int on)
             gp_bt_disconnect();
         }
         gp_bt_scan_off();
-    } else if (bt_connect_phone_back_start()) {
-        gp_rx_page_since = jiffies_msec() | 1;
     } else {
-        bt_wait_phone_connect_control(1);
+        gp_slot_reconnect = 0;
+        gp_bt_connect_slot();
     }
 }
 
@@ -707,7 +848,7 @@ static void gp_bt_tx_watch(u8 connected)
             gp_recover_reconnect = 0;
             down_ms = 0;
             gp_log("tx: link down after the recovery drop, reconnecting");
-            bt_connect_phone_back_start();
+            gp_bt_connect_slot();
         }
     }
     /* A send that never completed leaves the SDK's busy flag set for good
@@ -719,8 +860,9 @@ static void gp_bt_tx_watch(u8 connected)
     }
 }
 
-/* Pairing mode (Home + Capture held, gp_core.c): forgets the remembered
- * hosts of this mode or link (so the controller stops reconnecting to them), drops
+/* Pairing mode (Home + Capture held, gp_core.c): forgets the current slot's
+ * host (Bluetooth slots, above; with no slot stored yet, and on the receiver
+ * link, every remembered host of this mode or link, as before), drops
  * the connection if there is one, and turns discoverable + connectable on
  * (the SDK's disconnect handler does that too). Home flashes until a host
  * connects. Poll context: forgetting the hosts writes flash. */
@@ -733,7 +875,16 @@ void gp_bt_pairing_start(void)
     gp_log("pairing mode");
     gp_pairing_on = 1;
     gp_power_restart_idle();                             /* the pairing time-out starts now */
-    user_send_cmd_prepare(USER_CTRL_DEL_ALL_REMOTE_INFO, 0, NULL);
+    u8 *a = gp_slot_addr(gp_bt_slot());
+    gp_slot_reconnect = 0;
+    if (gp_bt_receiver() || (gp_bt_slot() == 0 && !gp_slots_any())) {
+        user_send_cmd_prepare(USER_CTRL_DEL_ALL_REMOTE_INFO, 0, NULL);
+    } else if (gp_addr_set(a)) {
+        gp_log_addr("forgetting", a);
+        delete_link_key((bd_addr_t *)a, get_remote_dev_info_index());
+        memset(a, 0, 6);
+        gp_settings_changed();
+    }
     if (edr_hid_is_connected()) {
         user_send_cmd_prepare(USER_CTRL_DISCONNECTION_HCI, 0, NULL);
     }
@@ -801,6 +952,10 @@ void gp_bt_poll(u8 connected)
         gp_pairing_on = 0;                               /* a host connected */
     }
     was_connected = connected;
+    if (gp_slot_reconnect && !gp_acl_up && !connected) {
+        gp_slot_reconnect = 0;
+        gp_bt_connect_slot();                            /* after a slot change or a wrong host's drop */
+    }
     gp_bt_hid_retry(connected);
     gp_bt_tx_watch(connected);
     gp_bt_receiver_page(connected);

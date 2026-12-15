@@ -34,8 +34,9 @@ void gp_leds_set_player(u8 player);     /* 0 = unassigned, 1..4 */
 void gp_leds_set_host_rgb(const u8 *rgb);   /* the grips and the dock (not Home), 0..255, as it comes */
 void gp_leds_set_per_led(const u8 *rgb8, u8 incl_players);
 
-/* The active profile on the player LEDs for a moment (it changed). */
-void gp_leds_show_profile(void);
+/* The active profile, or the Bluetooth slot, on the player LEDs for a moment (it changed). */
+void gp_leds_show_profile(void);       /* green */
+void gp_leds_show_bt_slot(int slot);    /* the Bluetooth slot (0..3), cyan */
 void gp_leds_poll(void);                /* every GP_POLL_MS */
 
 /* Poll, while no host is connected. */

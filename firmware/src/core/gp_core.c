@@ -127,8 +127,9 @@ static void gp_low_battery_poll(int connected)
 
 /* ---- The report tick ------------------------------------------------------ */
 
-/* Buttons as the host sees them. The D-pad is hidden while the modifier is
- * held (Modifier + Up / Down: rumble level; Left / Right: profile). Then
+/* Buttons as the host sees them. The D-pad and A / B / X / Y are hidden
+ * while the modifier is held (Modifier + Up / Down: rumble level; Left /
+ * Right: profile; A / B / X / Y: Bluetooth slot). Then
  * the active profile's remap and turbo: each physical button gives the
  * button it maps to (or none), a turbo one only every other half period of
  * turbo_rate. The pad's own combos read the raw buttons, so a remap never
@@ -136,7 +137,8 @@ static void gp_low_battery_poll(int connected)
 static u32 gp_host_buttons(u32 raw)
 {
     if (raw & GP_BIT(GP_BTN_MODIFIER)) {
-        raw &= ~(GP_BIT(GP_BTN_UP) | GP_BIT(GP_BTN_DOWN) | GP_BIT(GP_BTN_LEFT) | GP_BIT(GP_BTN_RIGHT));
+        raw &= ~(GP_BIT(GP_BTN_UP) | GP_BIT(GP_BTN_DOWN) | GP_BIT(GP_BTN_LEFT) | GP_BIT(GP_BTN_RIGHT) |
+                 GP_BIT(GP_BTN_SOUTH) | GP_BIT(GP_BTN_EAST) | GP_BIT(GP_BTN_WEST) | GP_BIT(GP_BTN_NORTH));
     }
     const struct gp_profile *p = &GP_ACTIVE_PROFILE;
     u32 now = jiffies_msec() % 60000;
@@ -176,6 +178,29 @@ static void gp_profile_combo(void)
     gp_settings_changed();
     gp_leds_show_profile();
     gp_log("profile %u", p + 1);
+}
+
+/* Modifier + A / B / X / Y: Bluetooth slot 1 / 2 / 3 / 4, each a host of
+ * its own (gp_bt.c), shown on the player LEDs (cyan) for a moment. */
+static void gp_bt_slot_combo(void)
+{
+    static const u8 face[GP_BT_SLOTS] = { GP_BTN_SOUTH, GP_BTN_EAST, GP_BTN_WEST, GP_BTN_NORTH };
+    static u8 last;
+    u32 b = gp_board_buttons();
+    u8 now = 0;
+    if (b & GP_BIT(GP_BTN_MODIFIER)) {
+        for (int s = 0; s < GP_BT_SLOTS; s++) {
+            now |= (b & GP_BIT(face[s])) ? 1 << s : 0;
+        }
+    }
+    u8 pressed = now & ~last;
+    last = now;
+    for (int s = 0; s < GP_BT_SLOTS; s++) {
+        if (pressed & (1 << s)) {
+            gp_bt_slot_select(s);
+            return;
+        }
+    }
 }
 
 static void gp_read_state(struct gp_state *s, u32 raw_buttons)
@@ -772,6 +797,7 @@ static void gp_poll(void *priv)
     gp_leds_set_searching(gp_bt_receiver() && !connected);
     gp_mode_combo();
     gp_profile_combo();
+    gp_bt_slot_combo();
     gp_home_capture();
     gp_leds_poll();
     gp_power_poll(connected, wired);

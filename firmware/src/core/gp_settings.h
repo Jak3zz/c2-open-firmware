@@ -22,6 +22,7 @@
 #define GP_MAP_N            18          /* remappable buttons (gp_map_buttons) */
 #define GP_MAP_NONE         GP_MAP_N    /* map target: no button */
 #define GP_IDLE_OFF_MAX     60          /* minutes */
+#define GP_BT_SLOTS         4           /* Bluetooth hosts per mode (gp_bt.c: M + A / B / X / Y) */
 
 struct gp_profile {
     u8 stick_deadzone;                  /* % of full: inner dead zone (radial) */
@@ -49,6 +50,10 @@ struct gp_settings {
     u8 grip_led_override;               /* 1: the grips in grip_rgb, whatever the host sends */
     u8 grip_rgb[2][3];                  /* left, right: R G B 0..255 (grip_led_override) */
     u8 mode_rgb[GP_MODE_LAST + 1][3];   /* per enum gp_mode: Home's colour, R G B 0..255 at full (home_led_level) */
+    /* Bluetooth slots (gp_bt.c), per mode: not in the table (the pad sets
+     * them), not touched by the defaults (they are pairings). */
+    u8 bt_slot[GP_MODE_LAST + 1];       /* the slot in use, 0 .. GP_BT_SLOTS - 1 */
+    u8 bt_slot_addr[GP_MODE_LAST + 1][GP_BT_SLOTS][6];  /* each slot's host, all 0: none yet */
 };
 enum gp_home_src { GP_HOME_MODE, GP_HOME_HOST };
 extern struct gp_settings gp_settings;

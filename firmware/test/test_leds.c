@@ -170,6 +170,22 @@ static void error_colour_as_it_is(void)
     CHECK_RGB(HOME, 32, 0, 0);                           /* not the level's */
 }
 
+static void profile_green_slot_cyan(void)
+{
+    fresh();
+    gp_settings.profile = 2;
+    gp_leds_show_profile();
+    CHECK_RGB(1, 0, 0, 0);
+    CHECK_RGB(3, 0, 16, 0);                              /* profile 3: the third player LED, green */
+    gp_leds_show_bt_slot(1);
+    CHECK_RGB(2, 0, 14, 16);                             /* slot 2: the second, cyan */
+    CHECK_RGB(3, 0, 0, 0);
+    fake_ms += 1000;                                     /* PROFILE_SHOW_MS later: the player number */
+    gp_leds_poll();
+    CHECK_RGB(1, 0, 0, 16);                              /* player 1, Bluetooth blue */
+    CHECK_RGB(2, 0, 0, 0);
+}
+
 int main(void)
 {
     RUN(defaults_as_before_the_settings);
@@ -181,5 +197,6 @@ int main(void)
     RUN(stock_mode_colours_by_default);
     RUN(own_mode_colour);
     RUN(error_colour_as_it_is);
+    RUN(profile_green_slot_cyan);
     return t_done("test_leds");
 }

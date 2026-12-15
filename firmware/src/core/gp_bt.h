@@ -18,6 +18,8 @@ void gp_bt_poll(u8 connected);          /* every GP_POLL_MS */
 int  gp_bt_pairing(void);               /* pairing mode (until a host connects) */
 void gp_bt_pairing_start(void);         /* poll context */
 void gp_bt_suspend(int on);             /* wired (USB): no link, not connectable; off: reconnect */
+int  gp_bt_slot(void);                  /* this mode's Bluetooth slot (host), 0 .. GP_BT_SLOTS - 1 */
+void gp_bt_slot_select(int slot);       /* poll context: change to that slot's host (M + A / B / X / Y) */
 
 /* Power-off: close the link, keep the host out. */
 int  gp_bt_link_up(void);
