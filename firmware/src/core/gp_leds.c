@@ -40,15 +40,23 @@ static u8 gp_per_led[GP_LEDS_MAX][3];
 enum { PER_LED_OFF, PER_LED_BUT_PLAYERS, PER_LED_ALL };   /* the host's per-LED colours cover ... */
 static u8 gp_per_led_on;
 static u8 gp_link_rgb[3] = {0, 0, 16};  /* lit player LEDs: the link (Bluetooth blue, USB white, receiver purple) */
-/* For a moment one player LED shows a number: the tuning profile in green,
- * the Bluetooth slot in cyan (unlike the link colours: blue, white, the
- * receiver's purple). */
-#define PROFILE_SHOW_MS     1000
-static const u8 gp_prof_rgb[3] = {0, 16, 0}, gp_slot_rgb[3] = {0, 14, 16};
-static volatile u8 gp_prof_on;
-static volatile u32 gp_prof_t0;
-static u8 gp_show_k;                    /* the LED (0..3) */
+/* A number on the player LEDs is a bar: LEDs 1..n in the fill colour, the
+ * rest in a dim white track, so all four are lit and the count reads at a
+ * glance (one LED out of four was hard to place, 2026-12-15). Shown so: for
+ * a moment, the tuning profile in green and the Bluetooth slot in blue (when
+ * chosen, and on connecting); and the slot while not connected over
+ * Bluetooth, its fill flashing with Home in pairing mode (a new host is
+ * waited for). Connected, the player number stays as it was: unused LEDs off. */
+#define SHOW_MS             1500            /* gp_leds_show_profile, a chosen slot */
+#define FLASH_MS            400             /* one flash period (on half, off half): Home's and the slot's */
+static const u8 gp_prof_rgb[3] = {0, 16, 0}, gp_bt_rgb[3] = {0, 0, 16}, gp_track_rgb[3] = {3, 3, 3};
+static volatile u8 gp_show_on;
+static volatile u32 gp_show_t0;
+static u16 gp_show_ms;
+static u8 gp_show_n;                    /* the number, 1..4 */
 static const u8 *gp_show_rgb = gp_prof_rgb;
+static s8 gp_wait_slot = -1;            /* gp_leds_set_bt_waiting */
+static u8 gp_wait_flash;
 static u8 gp_searching;                 /* receiver link, not connected: all player LEDs purple */
 static const u8 gp_receiver_rgb[3] = {10, 0, 16};
 
@@ -108,6 +116,28 @@ static int player_index(int slot)
     return -1;
 }
 
+static const u8 *bar(int k, int n, const u8 *fill)
+{
+    return k < n ? fill : gp_track_rgb;
+}
+
+/* Player LED k over the player number, or NULL: a number for a moment, else
+ * the receiver searching, else the Bluetooth slot waited on. */
+static const u8 *player_overlay(int k)
+{
+    if (gp_show_on) {
+        return bar(k, gp_show_n, gp_show_rgb);
+    }
+    if (gp_searching) {
+        return gp_receiver_rgb;
+    }
+    if (gp_wait_slot >= 0) {
+        int lit = !gp_wait_flash || gp_ms() % FLASH_MS < FLASH_MS / 2;   /* in step with Home's flash */
+        return bar(k, lit ? gp_wait_slot + 1 : 0, gp_bt_rgb);
+    }
+    return NULL;
+}
+
 /* The player LEDs show the player number in the link's colour; with no
  * number from the host (Windows over Bluetooth never sends one) player 1,
  * so the link always shows. Home, the grips: the comment at gp_host_rgb.
@@ -147,11 +177,8 @@ void gp_leds_update(void)
             !(is_home && !home_host) && !(k < 0 && !is_home && grip_own)) {
             c = gp_per_led[i];
         }
-        if (k >= 0 && gp_searching) {
-            c = gp_receiver_rgb;                         /* receiver link, not connected */
-        }
-        if (k >= 0 && gp_prof_on) {
-            c = k == gp_show_k ? gp_show_rgb : off;      /* the profile or slot number, for a moment */
+        if (k >= 0 && player_overlay(k)) {
+            c = player_overlay(k);
         }
         if (i == gp_board_info.leds.home && gp_lowbat_lit) {
             c = lowbat_rgb();
@@ -187,30 +214,42 @@ void gp_leds_set_searching(int on)
     }
 }
 
-static void gp_leds_show(int k, const u8 *rgb)
+void gp_leds_set_bt_waiting(int slot, int flash)
 {
-    gp_show_k = k;
+    slot = slot < 0 ? -1 : slot;
+    flash = flash != 0;
+    if (slot != gp_wait_slot || flash != gp_wait_flash) {
+        gp_wait_slot = slot;
+        gp_wait_flash = flash;
+        gp_leds_update();
+    }
+}
+
+static void gp_leds_show(int n, const u8 *rgb, int ms)
+{
+    gp_show_n = n;
     gp_show_rgb = rgb;
-    gp_prof_t0 = gp_ms();                                /* before the flag: the poll reads the flag first */
-    gp_prof_on = 1;
+    gp_show_ms = ms;
+    gp_show_t0 = gp_ms();                                /* before the flag: the poll reads the flag first */
+    gp_show_on = 1;
     gp_leds_update();
 }
 
 void gp_leds_show_profile(void)
 {
-    gp_leds_show(gp_settings.profile, gp_prof_rgb);
+    gp_leds_show(gp_settings.profile + 1, gp_prof_rgb, SHOW_MS);
 }
 
-void gp_leds_show_bt_slot(int slot)
+void gp_leds_show_bt_slot(int slot, int ms)
 {
-    gp_leds_show(slot, gp_slot_rgb);
+    gp_leds_show(slot + 1, gp_bt_rgb, ms ? ms : SHOW_MS);
 }
 
 void gp_leds_poll(void)
 {
-    if (gp_prof_on && gp_ms() - gp_prof_t0 >= PROFILE_SHOW_MS) {
-        gp_prof_on = 0;
-        gp_leds_update();                                /* back to the player number */
+    if (gp_show_on && gp_ms() - gp_show_t0 >= gp_show_ms) {
+        gp_show_on = 0;
+        gp_leds_update();                                /* back to the player number (or the waiting) */
     }
 }
 
@@ -259,7 +298,6 @@ void gp_leds_set_per_led(const u8 *rgb8, u8 incl_players)
  * commands only come while connected, so the two never send at once. */
 #define HOME_PEAK           3               /* the top of a breath / a flash: 3 x Home's colour, as stock */
 #define BREATH_MS           3000            /* one breath, in and out */
-#define FLASH_MS            400             /* one flash period (on half, off half) */
 
 void gp_leds_mode_changed(void)
 {
@@ -286,5 +324,12 @@ void gp_leds_home_anim(int pairing)
     u8 home[3];
     home_rgb(home, level);
     memcpy(gp_led_rgb[gp_board_info.leds.home], gp_lowbat_lit ? lowbat_rgb() : home, 3);
+    for (int i = 0; i < gp_board_info.leds.count; i++) {   /* the slot's flash, in step */
+        int k = player_index(i);
+        const u8 *c = k >= 0 ? player_overlay(k) : NULL;
+        if (c) {
+            memcpy(gp_led_rgb[i], c, 3);
+        }
+    }
     gp_leds_send();
 }

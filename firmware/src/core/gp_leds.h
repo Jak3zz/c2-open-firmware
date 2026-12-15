@@ -34,9 +34,12 @@ void gp_leds_set_player(u8 player);     /* 0 = unassigned, 1..4 */
 void gp_leds_set_host_rgb(const u8 *rgb);   /* the grips and the dock (not Home), 0..255, as it comes */
 void gp_leds_set_per_led(const u8 *rgb8, u8 incl_players);
 
-/* The active profile, or the Bluetooth slot, on the player LEDs for a moment (it changed). */
-void gp_leds_show_profile(void);       /* green */
-void gp_leds_show_bt_slot(int slot);    /* the Bluetooth slot (0..3), cyan */
+/* Numbers on the player LEDs as a bar (1..n lit, the rest a dim white track). */
+void gp_leds_show_profile(void);       /* the tuning profile, green, for a moment (1.5 s) */
+void gp_leds_show_bt_slot(int slot, int ms);   /* the Bluetooth slot (0..3), blue, for ms (0: 1.5 s) */
+/* Poll: not connected over Bluetooth, waiting on slot (-1: not), the fill
+ * flashing with Home while a new host is waited for (pairing). */
+void gp_leds_set_bt_waiting(int slot, int flash);
 void gp_leds_poll(void);                /* every GP_POLL_MS */
 
 /* Poll, while no host is connected. */

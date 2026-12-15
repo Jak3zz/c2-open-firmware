@@ -776,6 +776,9 @@ static void gp_poll(void *priv)
         gp_log("hid (%s): %s", gp_tr->name, connected ? "connected" : "disconnected");
         if (connected) {
             gp_leds_update();                            /* a host connected: back to its colours */
+            if (!wired && !gp_bt_receiver()) {
+                gp_leds_show_bt_slot(gp_bt_slot(), 1000);   /* which slot, then the player number */
+            }
         } else {
             gp_leds_host_gone();                         /* the next host's colour, not this one's */
         }
@@ -795,6 +798,9 @@ static void gp_poll(void *priv)
      * link the pad was on was hard to tell, 2026-11-13). Connected: the
      * player number in purple (gp_leds_set_link). */
     gp_leds_set_searching(gp_bt_receiver() && !connected);
+    /* Bluetooth, not connected: the slot as a blue bar, flashing while a new
+     * host is waited for. */
+    gp_leds_set_bt_waiting(!connected && !wired && !gp_bt_receiver() ? gp_bt_slot() : -1, gp_bt_pairing());
     gp_mode_combo();
     gp_profile_combo();
     gp_bt_slot_combo();

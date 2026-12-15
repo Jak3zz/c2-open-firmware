@@ -170,20 +170,62 @@ static void error_colour_as_it_is(void)
     CHECK_RGB(HOME, 32, 0, 0);                           /* not the level's */
 }
 
-static void profile_green_slot_cyan(void)
+#define CHECK_BAR(n, r, g, b, tr) do { \
+    for (int k_ = 0; k_ < 4; k_++) { \
+        if (k_ < (n)) { CHECK_RGB(1 + k_, r, g, b); } else { CHECK_RGB(1 + k_, tr, tr, tr); } \
+    } \
+} while (0)
+
+static void numbers_as_bars(void)
 {
     fresh();
     gp_settings.profile = 2;
     gp_leds_show_profile();
-    CHECK_RGB(1, 0, 0, 0);
-    CHECK_RGB(3, 0, 16, 0);                              /* profile 3: the third player LED, green */
-    gp_leds_show_bt_slot(1);
-    CHECK_RGB(2, 0, 14, 16);                             /* slot 2: the second, cyan */
-    CHECK_RGB(3, 0, 0, 0);
-    fake_ms += 1000;                                     /* PROFILE_SHOW_MS later: the player number */
+    CHECK_BAR(3, 0, 16, 0, 3);                           /* profile 3: three green, a dim white track */
+    gp_leds_show_bt_slot(1, 0);
+    CHECK_BAR(2, 0, 0, 16, 3);                           /* slot 2: two blue */
+    fake_ms += 1499;
     gp_leds_poll();
-    CHECK_RGB(1, 0, 0, 16);                              /* player 1, Bluetooth blue */
+    CHECK_BAR(2, 0, 0, 16, 3);
+    fake_ms += 1;                                        /* 1.5 s: the player number */
+    gp_leds_poll();
+    CHECK_RGB(1, 0, 0, 16);                              /* player 1, Bluetooth blue, the rest off */
     CHECK_RGB(2, 0, 0, 0);
+    CHECK_RGB(4, 0, 0, 0);
+    gp_leds_set_player(3);
+    CHECK_RGB(3, 0, 0, 16);                              /* a player number: no track */
+    CHECK_RGB(4, 0, 0, 0);
+    gp_leds_set_player(0);
+}
+
+static void bt_slot_while_waiting(void)
+{
+    fresh();
+    fake_ms = 0;                                         /* the flash's on half */
+    gp_leds_set_bt_waiting(2, 0);
+    CHECK_BAR(3, 0, 0, 16, 3);                           /* reconnecting slot 3: steady */
+    fake_ms = 200;
+    gp_leds_home_anim(0);
+    CHECK_BAR(3, 0, 0, 16, 3);
+    gp_leds_set_bt_waiting(2, 1);                        /* a new host waited for: the fill flashes */
+    CHECK_BAR(0, 0, 0, 0, 3);                            /* the off half: the track only */
+    gp_leds_home_anim(1);
+    CHECK_BAR(0, 0, 0, 0, 3);
+    CHECK_RGB(HOME, 0, 0, 0);                            /* with Home */
+    fake_ms = 400;
+    gp_leds_home_anim(1);
+    CHECK_BAR(3, 0, 0, 16, 3);
+    CHECK(frame[HOME][0] != 0);
+    gp_leds_show_bt_slot(0, 1000);                       /* a host connected: its slot for 1 s */
+    gp_leds_set_bt_waiting(-1, 0);
+    CHECK_BAR(1, 0, 0, 16, 3);
+    fake_ms += 1000;
+    gp_leds_poll();
+    CHECK_RGB(1, 0, 0, 16);                              /* then the player number */
+    CHECK_RGB(2, 0, 0, 0);
+    gp_leds_set_searching(1);                            /* the receiver searching: all purple, as before */
+    CHECK_BAR(4, 10, 0, 16, 0);
+    gp_leds_set_searching(0);
 }
 
 int main(void)
@@ -197,6 +239,7 @@ int main(void)
     RUN(stock_mode_colours_by_default);
     RUN(own_mode_colour);
     RUN(error_colour_as_it_is);
-    RUN(profile_green_slot_cyan);
+    RUN(numbers_as_bars);
+    RUN(bt_slot_while_waiting);
     return t_done("test_leds");
 }

@@ -127,7 +127,8 @@ itself after the reply (it disconnects and comes back).
 Global settings, plus 4 **profiles** with their own tuning, remap and
 turbo (LIST flag `0x02`: GET / SET act on the active profile's). The
 active profile is setting 4; on the pad **M + Left / Right** steps through
-them, and the player LEDs show the number (purple) for a second.
+them, and the player LEDs show the number for 1.5 s as a green bar (LEDs
+1..n green, the rest dim white).
 
 | Key | Name | Range | Default | |
 |---|---|---|---|---|

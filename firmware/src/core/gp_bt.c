@@ -337,7 +337,7 @@ void gp_bt_slot_select(int slot)
         gp_log("bt: slots: none on the receiver link");
         return;
     }
-    gp_leds_show_bt_slot(slot);
+    gp_leds_show_bt_slot(slot, 0);
     if (slot == gp_bt_slot()) {
         gp_log("bt: slot %d already", slot + 1);
         return;

@@ -65,8 +65,8 @@ at your own risk.
 | Home + Y held 3 s | Switch mode |
 | Home + M held 3 s | link: Bluetooth ↔ the C2 receiver |
 | M + Up / Down | rumble strength (1 s of rumble at the new level) |
-| M + Left / Right | profile (shown on the player LEDs, green) |
-| M + A / B / X / Y | Bluetooth slot 1 / 2 / 3 / 4: a host of its own in each mode (shown on the player LEDs, cyan); an empty slot waits for a new host (Home flashes) |
+| M + Left / Right | profile (shown on the player LEDs as a green bar: 1..n lit, the rest dim white) |
+| M + A / B / X / Y | Bluetooth slot 1 / 2 / 3 / 4: a host of its own in each mode (shown on the player LEDs as a blue bar); an empty slot waits for a new host (Home and the bar flash) |
 | Home + Options, USB in, at power-on or held 2 s | USB bootloader (for flashing) |
 
 **LEDs**: Home breathes while reconnecting and flashes in pairing mode, in
@@ -74,7 +74,9 @@ the mode's colour (Steam yellow, Xbox green, DS4 blue, Switch red: stock's combo
 colour (Switch mode: red). The configurator's LEDs tab (`tools/c2cfg.html`)
 changes that: Home always in the mode's colour, the modes' colours and how bright, the grips
 dark until the host sends a colour, or in colours of their own. The player LEDs show the player number in the link's colour
-(Bluetooth blue, USB white, receiver purple). A short red flash on Home
+(Bluetooth blue, USB white, receiver purple); while the receiver searches, all four purple. Not connected over
+Bluetooth, they show the slot as a blue bar (LEDs 1..n blue, the rest dim white; flashing with Home while a new
+host is waited for), and on connecting for a second before the player number. A short red flash on Home
 every 2 s (a red mode colour, Switch's: a short dark blink): battery at 5 %. With USB in and the controller off: the charging
 animation.
 
