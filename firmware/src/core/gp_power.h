@@ -33,5 +33,7 @@ void gp_power_activity(void);           /* any context: sticks or triggers off r
 void gp_power_restart_idle(void);       /* any context: a new state (pairing mode) starts its count */
 int  gp_power_home_held(void);          /* Home held for off: the LEDs are dark */
 void gp_power_soft_off(void);           /* off now (or charging mode with 5 V) */
+void gp_power_force_off(void);          /* off now, 5 V or not (gp_core.c's guard) */
+u32  gp_power_off_ms(void);             /* ms since gp_power_off began (0: not powering off) */
 
 #endif

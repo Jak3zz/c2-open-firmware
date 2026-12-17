@@ -19,6 +19,7 @@
 #define OFF_SETTLE_MS       1000            /* after the link is down, before the soft-off */
 
 static u8 gp_powering_off;
+static u32 gp_off_t0;                       /* gp_ms() when gp_power_off began */
 static volatile u8 gp_active;               /* set by the tick: sticks or triggers off rest */
 static volatile u8 gp_idle_restart;         /* pairing mode started: restart the off count */
 static u8 gp_off_on_release;                /* Home held long enough: off when it is let go */
@@ -38,6 +39,20 @@ void gp_power_soft_off(void)
     power_set_soft_poweroff();
 }
 
+/* The guard's way off (gp_core.c), from its own task: the app task never
+ * got the pad off. Straight to the soft-off, 5 V or not: charging mode
+ * runs in the app task, which is stuck. */
+void gp_power_force_off(void)
+{
+    p33_tx_1byte(P3_WKUP_CPND, 0xff);
+    power_set_soft_poweroff();
+}
+
+u32 gp_power_off_ms(void)
+{
+    return gp_powering_off ? gp_ms() - gp_off_t0 : 0;
+}
+
 /* The SDK's way down: BT stack off, then the soft-off once the link is gone. */
 static void gp_power_shutdown(void)
 {
@@ -52,6 +67,7 @@ void gp_power_off(const char *why)
     if (gp_powering_off) {
         return;
     }
+    gp_off_t0 = gp_ms();
     gp_powering_off = 1;
     gp_log("power off: %s", why);
     gp_core_tick_stop();                                 /* no more reports, IMU or UART work */

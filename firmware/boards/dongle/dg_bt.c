@@ -337,6 +337,7 @@ static void dg_bt_pair_end(const char *why)
 static void dg_bt_poll(void *priv)
 {
     static u16 pair_ms;
+    dg_link_poll();                              /* the pad gone quiet: release its inputs */
     if (!dg_pairing) {
         pair_ms = 0;
     } else if ((pair_ms += 100) >= DG_PAIR_TIMEOUT_MS) {

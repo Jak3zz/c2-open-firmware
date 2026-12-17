@@ -812,6 +812,46 @@ static void gp_poll(void *priv)
     gp_settings_poll();
 }
 
+/* ---- Guard: its own task, priority 5 (above the app task, 1, and the BT
+ * tasks, 3 and 4, as the log's), every 100 ms. 2026-12-17, receiver link:
+ * the pad stopped sending with the link still up (the buttons held then
+ * stayed down on the PC), the app task still ran (holding Home darkened
+ * the LEDs), but the power-off never finished: dark, on, Home dead, until
+ * the reset button. The BT stack blocking rather than spinning (as in the
+ * start-up hang, gp_main.c's boot check) leaves the watchdog fed. So:
+ * - connected over Bluetooth, the tick running, and no report handed to
+ *   the controller for GUARD_SEND_MS: restart (it reconnects in a few s);
+ * - powering off and still on after GUARD_OFF_MS (normally ~2.5 s): off. */
+#define GUARD_SEND_MS       5000
+#define GUARD_OFF_MS        8000
+
+static void gp_guard_task(void *priv)
+{
+    u32 sent_seen = gp_bt_sent, since = gp_ms();
+    while (1) {
+        os_time_dly(10);                                 /* 100 ms */
+        u32 now = gp_ms();
+        if (gp_power_off_pending()) {
+            if (gp_power_off_ms() >= GUARD_OFF_MS) {
+                gp_log("guard: still on %u ms into the power-off: off now", (unsigned)gp_power_off_ms());
+                os_time_dly(30);                         /* the log out first */
+                gp_power_force_off();
+            }
+            continue;
+        }
+        int sending = gp_si_timer && gp_transport() == &gp_bt_transport && gp_bt_transport.connected();
+        if (!sending || gp_bt_sent != sent_seen) {
+            sent_seen = gp_bt_sent;
+            since = now;
+        } else if (now - since >= GUARD_SEND_MS) {
+            gp_log("guard: connected, nothing sent for %u ms (send failures %u, last %d): restarting",
+                   (unsigned)(now - since), (unsigned)gp_hid_send_errs, gp_hid_send_err);
+            os_time_dly(30);
+            cpu_reset();
+        }
+    }
+}
+
 void gp_core_start(void)
 {
     gp_board_start();
@@ -824,4 +864,7 @@ void gp_core_start(void)
     }
     gp_core_tick_start();
     sys_timer_add(NULL, gp_poll, GP_POLL_MS);
+    if (os_task_create(gp_guard_task, NULL, 5, 256, 0, "gp_guard")) {
+        gp_log("guard: no task");
+    }
 }

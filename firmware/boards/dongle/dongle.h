@@ -64,6 +64,7 @@ void dg_usb_poll(void);                     /* app task, every 100 ms */
 #define DG_PING_CMD         0x8E            /* host `03 8E` -> pad hello -> host `02 8E` (tools/c2lat.py) */
 void dg_link_in(u8 id, const u8 *p, int len);
 void dg_link_reset(void);
+void dg_link_poll(void);                    /* app task, often: no state for a while: inputs released */
 int  dg_link_active(void);                  /* a hello is in: the pad speaks the link */
 int  dg_link_features(void);                /* answer SInput's features request here (0: no hello) */
 void dg_link_ping(void);

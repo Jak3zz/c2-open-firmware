@@ -39,12 +39,21 @@ static u8 dg_seq_next, dg_have_seq;
 static u32 dg_ms_total, dg_ms_last;          /* the pad's ms clock, unwrapped */
 static u32 dg_hello_asked_ms;
 volatile u32 dg_link_states, dg_link_lost;
+/* The pad sends its state every tick while linked. If none comes for
+ * DG_STALE_MS with the link still up (the pad's sending stalled,
+ * 2026-12-17: the buttons held at that moment stayed down on the PC until
+ * the pad was reset), the PC gets the state with nothing pressed, once. */
+#define DG_STALE_MS         300
+static volatile u32 dg_state_ms;            /* jiffies_msec() of the last state */
+static volatile u8 dg_released;             /* the neutral state went out: not again until a state comes */
+static struct gp_state dg_last;             /* the last state, for its accelerometer */
 
 void dg_link_reset(void)                    /* the link went down */
 {
     dg_have_hello = 0;
     sinput_battery_reset();
     dg_have_seq = 0;
+    dg_released = 0;
     dg_ms_total = 0;
     dg_echo_state = 0;
 }
@@ -61,25 +70,10 @@ static void dg_link_ask_hello(void)
     dg_bt_output(GP_LINK_ID_HELLO_REQ, &zero, 1);
 }
 
-static void dg_link_state(const u8 *p, int len)
+/* A state to the PC, in the USB mode the hello set. */
+static void dg_link_put(const struct gp_state *sp)
 {
-    struct gp_state s;
-    u8 seq;
-    u16 ms;
-    if (!gp_link_decode_state(p, len, &seq, &s, &ms)) {
-        return;
-    }
-    dg_link_states++;
-    if (dg_have_seq && seq != dg_seq_next) {
-        dg_link_lost += (u8)(seq - dg_seq_next);
-    }
-    dg_seq_next = seq + 1;
-    if (!dg_have_seq) {
-        dg_ms_last = ms;
-    }
-    dg_have_seq = 1;
-    dg_ms_total += (u16)(ms - dg_ms_last);
-    dg_ms_last = ms;
+    struct gp_state s = *sp;
     if (dg_usb_xinput()) {
         u8 x[XINPUT_REPORT_LEN];
         xinput_encode_state(x, &s);                  /* the pad's own wired-Xbox encoder */
@@ -96,6 +90,55 @@ static void dg_link_state(const u8 *p, int len)
         sinput_encode_state(rep, &s, &dg_batt, dg_ms_total * 1000);
         dg_usb_put(SINPUT_ID_STATE, rep, sizeof(rep));
     }
+}
+
+/* Poll (app task): no state for DG_STALE_MS with the link up: nothing
+ * pressed, the sticks centred, the triggers released, no rotation (the
+ * last accelerometer reading kept, so the pad isn't in free fall). */
+void dg_link_poll(void)
+{
+    if (!dg_have_seq || dg_released || jiffies_msec() - dg_state_ms < DG_STALE_MS) {
+        return;
+    }
+    struct gp_state s = dg_last;
+    s.buttons = 0;
+    s.lx = s.ly = s.rx = s.ry = 0;
+    s.lt = s.rt = -32768;
+    s.imu[3] = s.imu[4] = s.imu[5] = 0;
+    dg_released = 1;
+    if (jiffies_msec() - dg_state_ms < DG_STALE_MS) {
+        return;                                      /* one came in meanwhile */
+    }
+    dg_link_put(&s);
+    gp_log("link: no state from the pad for %u ms: inputs released", (unsigned)(jiffies_msec() - dg_state_ms));
+}
+
+static void dg_link_state(const u8 *p, int len)
+{
+    struct gp_state s;
+    u8 seq;
+    u16 ms;
+    if (!gp_link_decode_state(p, len, &seq, &s, &ms)) {
+        return;
+    }
+    dg_link_states++;
+    dg_state_ms = jiffies_msec();
+    if (dg_released) {
+        dg_released = 0;
+        gp_log("link: states again");
+    }
+    dg_last = s;
+    if (dg_have_seq && seq != dg_seq_next) {
+        dg_link_lost += (u8)(seq - dg_seq_next);
+    }
+    dg_seq_next = seq + 1;
+    if (!dg_have_seq) {
+        dg_ms_last = ms;
+    }
+    dg_have_seq = 1;
+    dg_ms_total += (u16)(ms - dg_ms_last);
+    dg_ms_last = ms;
+    dg_link_put(&s);
     if (!dg_have_hello && jiffies_msec() - dg_hello_asked_ms > 200) {
         dg_link_ask_hello();                         /* no hello yet (or it was lost) */
     }

@@ -85,6 +85,13 @@ sequence (the pad stamps it at send time), and answers a timed ping (host
 `03 8E` → hello request → `02 8E`) for `tools/c2lat.py`. An SInput pad
 without the link still passes straight through.
 
+The pad sends its state every tick while linked. If none comes for 300 ms
+with the link still up, the receiver sends the PC one state with nothing
+pressed (sticks centred, triggers released) and logs it: a pad that stops
+sending no longer leaves the buttons held at that moment down on the PC
+(2026-12-17). The pad restarts itself after 5 s of nothing sent (its
+guard, `core/gp_core.c`).
+
 **The board.** The button is **PA00** (to ground, pull-up). The LED is PA09
 (PA06 held high, as stock). **PA12 is wired to USB D−**: a pull-up there
 makes the PC see a low-speed device that never answers (two builds needed
