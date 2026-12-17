@@ -698,6 +698,30 @@ static void gp_bt_hci_event(struct bt_event *bt)
     }
 }
 
+/* Sniff: the link may only carry packets at the sniff anchors (every
+ * `interval` slots of 0.625 ms), and the reports wait for them. The pad
+ * never asks for it (patch_sdk.py), but a host may (2026-12-17: much more
+ * lag over Bluetooth than over the receiver). A gamepad reports all the
+ * time: ask the host to leave it at once, at most once a second (a host
+ * that insists isn't fought). value: 0 sniff left, else the interval. */
+static void gp_bt_sniff(int value)
+{
+    static u32 last_ms, times;
+    if (!value) {
+        gp_log("bt: sniff: left");
+        return;
+    }
+    times++;
+    u32 now = jiffies_msec();
+    if (gp_power_off_pending() || gp_suspended || (times > 1 && now - last_ms < 1000)) {
+        gp_log("bt: sniff: in (%d), left as it is", value);
+        return;
+    }
+    last_ms = now;
+    gp_log("bt: sniff: the host put the link in sniff (%d, %u. time): asking it out", value, (unsigned)times);
+    user_send_cmd_prepare(USER_CTRL_ALL_SNIFF_EXIT, 0, NULL);
+}
+
 int gp_bt_event(struct sys_event *e)
 {
     if (e->type == SYS_BT_EVENT) {
@@ -706,6 +730,9 @@ int gp_bt_event(struct sys_event *e)
             bt_comm_edr_status_event_handler(&e->u.bt);
             if (e->u.bt.event == BT_STATUS_FIRST_CONNECTED || e->u.bt.event == BT_STATUS_SECOND_CONNECTED) {
                 gp_slot_connected(e->u.bt.args);
+            }
+            if (e->u.bt.event == BT_STATUS_SNIFF_STATE_UPDATE) {
+                gp_bt_sniff(e->u.bt.value);
             }
         } else if ((u32)e->arg == SYS_BT_EVENT_TYPE_HCI_STATUS) {
             gp_bt_hci_event(&e->u.bt);
