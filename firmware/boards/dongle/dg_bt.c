@@ -36,6 +36,8 @@ extern int hid_diy_set_sendbuf_size(u16 size);
 extern unsigned long jiffies_msec(void);
 extern void get_random_number(u8 *ptr, u8 len);                    /* system/user_cfg.h */
 extern int edr_hid_data_send_ext(u8 report_type, u8 report_id, u8 *data, u16 len);
+extern void vTaskSuspendAll(void);
+extern long xTaskResumeAll(void);
 
 /* The library wants a HID descriptor for its own (device) record; the
  * receiver never sends on it. A one-byte vendor input report. */
@@ -209,7 +211,17 @@ static void dg_bt_output_send(int k)
     memcpy(buf, dg_out[k], n);
     dg_out_len[k] = 0;
     OS_EXIT_CRITICAL();
+    /* The library's user command ring has no lock: the btstack task
+     * preempting this write in the middle runs round the ring for ever
+     * (the pad's "stall", core/gp_bt.c gp_bt_send_posted, fixed there the
+     * same way). 2026-12-17/18: the receiver's app task stopped for good
+     * during play (no stats line, the log task still running), the pad's
+     * link timed out and its pages went unanswered, the buttons held then
+     * stayed down on the PC until the receiver was unplugged. The HID send
+     * path never sleeps, so the scheduler can be held for it. */
+    vTaskSuspendAll();
     int ret = edr_hid_data_send_ext(0xa2, buf[0], buf + 1, n - 1);
+    xTaskResumeAll();
     if (ret) {
         gp_log("bt: output report %02x not sent (%d)", buf[0], ret);
     } else {

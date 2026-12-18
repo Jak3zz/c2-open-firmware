@@ -100,8 +100,38 @@ int gp_log_board_command(const char *cmd)
  * lights it again. */
 #define DG_LED_IDLE_MS      30000
 
+static volatile u32 dg_app_beat;            /* the app task ran (the guard) */
+
+/* ---- Guard: its own task, priority 5 (above the app task and the BT
+ * tasks, as the log's), every 100 ms. The app task silent for
+ * DG_STALL_RESET_MS (a stall, see dg_bt_output_send): log it with the task
+ * running instead, and restart. The PC sees the receiver go and come back
+ * (any held input released), and the pad reconnects in a few seconds.
+ * A stall left alone lasted for good (2026-12-18); the watchdog never
+ * fired. */
+#define DG_STALL_RESET_MS   2000
+
+static void dg_guard_task(void *priv)
+{
+    u32 seen = dg_app_beat, since = jiffies_msec();
+    while (1) {
+        os_time_dly(10);                     /* 100 ms */
+        u32 now = jiffies_msec();
+        if (dg_app_beat != seen) {
+            seen = dg_app_beat;
+            since = now;
+        } else if (now - since >= DG_STALL_RESET_MS) {
+            const char *cur = os_current_task();
+            gp_log("STALL: app task silent %u ms, \"%s\" running: restarting", (unsigned)(now - since), cur ? cur : "?");
+            os_time_dly(30);                 /* the log out first */
+            cpu_reset();
+        }
+    }
+}
+
 static void dg_heartbeat(void *priv)
 {
+    dg_app_beat++;
     static u8 on, ticks;
     static u16 idle_ticks;
     u8 st = dg_bt_state();
@@ -127,6 +157,9 @@ static void dg_app_start(void)
     usr_timer_add(NULL, dg_us_tick, 2, 1);
     sys_timer_add(NULL, dg_heartbeat, 100);
     gp_log_init();
+    if (os_task_create(dg_guard_task, NULL, 5, 256, 0, "dg_guard")) {
+        gp_log("guard: no task");
+    }
     gp_log("boot: C2 receiver (rst src %02x, boot %u of the crash-loop guard's %u)",
            dg_boot_rst_src, dg_boot_count, 3);
     dg_usb_load_mode();                      /* before the host enumerates us */

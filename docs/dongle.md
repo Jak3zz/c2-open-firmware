@@ -92,6 +92,13 @@ sending no longer leaves the buttons held at that moment down on the PC
 (2026-12-17). The pad restarts itself after 5 s of nothing sent (its
 guard, `core/gp_core.c`).
 
+The receiver's output reports to the pad (rumble, LEDs) hold the scheduler
+while they go into the library's command ring, as the pad's reports do:
+without it the receiver's app task stopped for good during play
+(2026-12-18: no stats line after the last, the log task still running,
+the pad's link timed out and its pages went unanswered). A guard task
+restarts the receiver if its app task is silent for 2 s.
+
 **The board.** The button is **PA00** (to ground, pull-up). The LED is PA09
 (PA06 held high, as stock). **PA12 is wired to USB D−**: a pull-up there
 makes the PC see a low-speed device that never answers (two builds needed
